@@ -14,6 +14,7 @@ class SkillPlatform extends ConsumerWidget {
   const SkillPlatform({super.key});
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final restoring = ref.watch(sessionStartupProvider).isLoading;
     final user = ref.watch(sessionProvider.select((session) => session?.id));
     return MaterialApp(
       key: ValueKey(user),
@@ -34,7 +35,15 @@ class SkillPlatform extends ConsumerWidget {
           border: OutlineInputBorder(),
         ),
       ),
-      home: user == null ? const LoginPage() : const ProfileGate(),
+      home: restoring
+          ? const Scaffold(
+              body: Center(
+                child: CircularProgressIndicator(semanticsLabel: '正在恢复登录'),
+              ),
+            )
+          : user == null
+          ? const LoginPage()
+          : const ProfileGate(),
     );
   }
 }

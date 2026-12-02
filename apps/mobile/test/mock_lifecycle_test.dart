@@ -3,6 +3,7 @@ import 'dart:math';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:skill_platform/api.dart';
 
+import 'support/memory_refresh_token_store.dart';
 import 'support/synthetic_identity.dart';
 
 void main() {
@@ -20,6 +21,7 @@ void main() {
       final api = SkillApi(
         credentials: () => session,
         change: (value) => session = value,
+        tokens: MemoryRefreshTokenStore(),
       );
       clients.add(api);
       final phone = '199${(random.nextInt(90000000) + 10000000)}';

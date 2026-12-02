@@ -6,6 +6,7 @@ import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:skill_platform/api.dart';
 import 'package:skill_platform/main.dart';
+import 'package:skill_platform/refresh_token_store.dart';
 
 import '../test/support/synthetic_identity.dart';
 
@@ -16,12 +17,23 @@ void main() {
     tester,
   ) async {
     expect(demoMode, isTrue, reason: 'Run with --dart-define=MOCK_MODE=true.');
-    final buyer = ProviderContainer();
-    final expert = ProviderContainer();
-    addTearDown(buyer.dispose);
-    addTearDown(expert.dispose);
     final random = Random.secure();
     final suffix = (100000 + random.nextInt(900000)).toString();
+    final buyerStore = SecureRefreshTokenStore(key: 'm8.buyer.$suffix');
+    final expertStore = SecureRefreshTokenStore(key: 'm8.expert.$suffix');
+    addTearDown(buyerStore.clear);
+    addTearDown(expertStore.clear);
+
+    ProviderContainer account(RefreshTokenStore store) {
+      final container = ProviderContainer(
+        overrides: [refreshTokenStoreProvider.overrideWithValue(store)],
+      );
+      addTearDown(container.dispose);
+      return container;
+    }
+
+    final buyer = account(buyerStore);
+    final expert = account(expertStore);
     final skill = '模拟器验收 $suffix';
     final review = '模拟器验收评价 $suffix';
 
@@ -112,6 +124,17 @@ void main() {
 
     // This identifier links the UI result to the local settlement ledger.
     debugPrint('M8_ACCEPTANCE_ORDER=$orderNo');
+
+    final original = await buyerStore.read();
+    expect(original?.isNotEmpty, isTrue);
+    await show(account(buyerStore));
+    await tapNav(tester, '我的');
+    final rotated = await buyerStore.read();
+    expect(rotated != null && rotated != original, isTrue);
+    await tap(tester, '退出登录');
+    await waitFor(tester, find.text('验证码登录'));
+    expect(await buyerStore.read(), isNull);
+
     await tester.pumpWidget(const SizedBox.shrink());
     await settle(tester);
   }, timeout: const Timeout(Duration(minutes: 5)));
