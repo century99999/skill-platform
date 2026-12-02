@@ -149,6 +149,7 @@ export interface Demands {
   apply_count: Generated<number>;
   budget: Int8;
   category_id: number;
+  city_code: string | null;
   close_reason: string | null;
   created_at: Generated<Timestamp>;
   demand_no: string;
@@ -264,6 +265,7 @@ export interface OrderEvents {
 
 export interface Orders {
   accepted_at: Timestamp | null;
+  buyer_anonymous: Generated<boolean>;
   buyer_deleted_at: Timestamp | null;
   buyer_id: Int8;
   cancel_reason: string | null;

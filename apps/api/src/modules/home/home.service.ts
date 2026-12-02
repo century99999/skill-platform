@@ -3,6 +3,7 @@ import { sql, type RawBuilder } from 'kysely';
 import { Database } from '../../common/database';
 import { hashField } from '../../common/field-crypto';
 import { ApiError } from '../../common/http';
+import { withoutBlocks } from '../../common/relationships';
 import { makePage, readCursor } from '../../common/pagination';
 import { MapDistance } from '../../providers/map.provider';
 import { ConfigService } from '../config/config.service';
@@ -73,15 +74,6 @@ type SkillFilters = {
   radius?: number;
   id?: string;
 };
-
-function withoutBlocks(viewer: string | undefined, target: RawBuilder<unknown>) {
-  if (!viewer) return sql<boolean>`true`;
-  return sql<boolean>`not exists (
-    select 1 from blocks block
-    where (block.blocker_id = ${viewer} and block.blocked_id = ${target})
-       or (block.blocked_id = ${viewer} and block.blocker_id = ${target})
-  )`;
-}
 
 function matchesText(column: RawBuilder<unknown>, q: string) {
   const escaped = q.replace(/[\\%_]/g, '\\$&');

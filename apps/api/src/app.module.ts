@@ -13,6 +13,7 @@ import { MineModule } from './modules/mine/mine.module';
 import { IdentityModule } from './modules/identity/identity.module';
 import { AccountJobs } from './jobs/account-jobs';
 import { OrderJobs } from './jobs/order-jobs';
+import { DemandModule } from './modules/home/demands/demand.module';
 import { OrderModule } from './modules/home/orders/order.module';
 import { WalletModule } from './modules/mine/wallet/wallet.module';
 
@@ -50,6 +51,7 @@ class HealthController {
     HomeModule,
     MineModule,
     OrderModule,
+    DemandModule,
     WalletModule,
   ],
   providers: [AccountJobs, OrderJobs, { provide: APP_GUARD, useClass: RequestSignatureGuard }],

@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Module } from '@nestjs/common';
 import type { Selectable, Transaction, Updateable } from 'kysely';
 import type { DB, Orders } from '../../../common/database.generated';
 import { ApiError } from '../../../common/http';
@@ -78,3 +78,6 @@ export class OrderStateMachine {
     return next;
   }
 }
+
+@Module({ providers: [OrderStateMachine], exports: [OrderStateMachine] })
+export class OrderStateModule {}

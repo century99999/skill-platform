@@ -5,6 +5,7 @@ import {
   OnApplicationBootstrap,
 } from '@nestjs/common';
 import { Queue, Worker } from 'bullmq';
+import { DemandService } from '../modules/home/demands/demand.service';
 import { OrdersService } from '../modules/home/orders/orders.service';
 import { jobConnection, jobPrefix } from './job-connection';
 
@@ -18,7 +19,10 @@ export class OrderJobs implements OnApplicationBootstrap, BeforeApplicationShutd
   private queue?: Queue;
   private worker?: Worker;
 
-  constructor(private readonly orders: OrdersService) {}
+  constructor(
+    private readonly orders: OrdersService,
+    private readonly demands: DemandService,
+  ) {}
 
   async onApplicationBootstrap() {
     if (process.env.NODE_ENV === 'test' || process.env.ORDER_JOBS_ENABLED === 'false') return;
@@ -47,8 +51,9 @@ export class OrderJobs implements OnApplicationBootstrap, BeforeApplicationShutd
     this.worker = new Worker(
       queueName,
       async ({ name }) => {
-        if (name === timeoutJob) await this.orders.sweepTimeouts();
-        else if (name === confirmJob) await this.orders.autoConfirm();
+        if (name === timeoutJob) {
+          await Promise.all([this.demands.sweep(), this.orders.sweepTimeouts()]);
+        } else if (name === confirmJob) await this.orders.autoConfirm();
       },
       { prefix: jobPrefix, connection: { ...connection, maxRetriesPerRequest: null } },
     );

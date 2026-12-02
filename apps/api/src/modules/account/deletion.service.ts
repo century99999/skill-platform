@@ -155,6 +155,13 @@ export class DeletionService {
       .where('status', 'not in', ['completed', 'cancelled', 'refunded'])
       .executeTakeFirst();
     if (order) return '有进行中的订单，暂不能注销';
+    const demand = await tx
+      .selectFrom('demands')
+      .select('id')
+      .where('publisher_id', '=', userId)
+      .where('status', 'in', ['pending_payment', 'open'])
+      .executeTakeFirst();
+    if (demand) return '有进行中的需求，暂不能注销';
 
     const wallet = await tx
       .selectFrom('wallets')

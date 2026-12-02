@@ -10,6 +10,7 @@ import { makePage, readCursor } from '../../../common/pagination';
 import { allowInteraction } from '../../../common/relationships';
 import { ContentAudit } from '../../../providers/content-audit.provider';
 import { PushNotifications } from '../../../providers/push.provider';
+import { DemandService } from '../demands/demand.service';
 import { point, readCoordinates } from '../geo';
 import { CheckoutService, integerSetting } from './checkout.service';
 import type {
@@ -29,7 +30,7 @@ const offlineActive = ['paid', 'accepted', 'in_service', 'pending_confirm', 'dis
 const hour = 3600000;
 
 export function presentOrder(record: Order) {
-  const summary = { ...record };
+  const { buyer_id, buyer_anonymous, ...summary } = record;
   const amounts = {
     unit_price: centsForResponse(summary.unit_price),
     trip_fee: centsForResponse(summary.trip_fee),
@@ -40,6 +41,8 @@ export function presentOrder(record: Order) {
   };
   return {
     ...summary,
+    ...(buyer_anonymous ? {} : { buyer_id }),
+    ...(buyer_anonymous ? { buyer_anonymous } : {}),
     ...amounts,
     service_location: undefined,
     buyer_deleted_at: undefined,
@@ -57,6 +60,7 @@ export class OrdersService {
     private readonly states: OrderStateMachine,
     private readonly content: ContentAudit,
     private readonly notifications: PushNotifications,
+    private readonly demands: DemandService,
   ) {}
 
   async create(buyer: string, body: OrderQuoteDto, key: string | undefined) {
@@ -142,7 +146,16 @@ export class OrdersService {
         .orderBy('id', 'desc')
         .executeTakeFirst(),
     ]);
-    return { ...presentOrder(order), events, review: review ?? null, dispute: dispute ?? null };
+    return {
+      ...presentOrder(order),
+      events: events.map((event) =>
+        order.buyer_anonymous && event.actor_id === order.buyer_id
+          ? { ...event, actor_id: null }
+          : event,
+      ),
+      review: review ?? null,
+      dispute: dispute ?? null,
+    };
   }
 
   async accept(userId: string, id: string) {
@@ -489,6 +502,7 @@ export class OrdersService {
       },
     });
     await this.payment.settle(tx, updated, income, fee);
+    await this.demands.completeLinked(tx, updated);
     return presentOrder(updated);
   }
 

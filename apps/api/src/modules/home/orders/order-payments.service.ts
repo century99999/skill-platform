@@ -1,8 +1,7 @@
-import { randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
-import type { Selectable, Transaction } from 'kysely';
+import type { Transaction } from 'kysely';
 import { Database } from '../../../common/database';
-import type { DB, Payments } from '../../../common/database.generated';
+import type { DB } from '../../../common/database.generated';
 import { ApiError } from '../../../common/http';
 import { IdempotencyService } from '../../../common/idempotency';
 import { LedgerService } from '../../../common/ledger';
@@ -10,13 +9,13 @@ import { centsForResponse } from '../../../common/money';
 import {
   PaymentGateway,
   type GatewayNotice,
-  type GatewayPayment,
   type PaymentChannel,
 } from '../../../providers/payment.provider';
 import { integerSetting } from './checkout.service';
 import { assertTransition, type Order, OrderStateMachine } from './order-state';
 
-type Payment = Selectable<Payments>;
+import { DemandService } from '../demands/demand.service';
+import { PaymentRecords, type Payment } from '../payment-records';
 
 @Injectable()
 export class OrderPayments {
@@ -26,6 +25,8 @@ export class OrderPayments {
     private readonly ledger: LedgerService,
     private readonly states: OrderStateMachine,
     private readonly gateway: PaymentGateway,
+    private readonly records: PaymentRecords,
+    private readonly demands: DemandService,
   ) {}
 
   async initiate(userId: string, id: string, method: PaymentChannel, key: string | undefined) {
@@ -48,19 +49,7 @@ export class OrderPayments {
         throw new ApiError(40901, '本订单已有其他支付方式的待支付记录');
       const payment =
         existing ??
-        (await tx
-          .insertInto('payments')
-          .values({
-            payment_no: `p_${randomUUID().replaceAll('-', '')}`,
-            user_id: userId,
-            biz_type: 'order',
-            biz_id: order.id,
-            channel,
-            amount: order.total_amount,
-            profit_sharing: channel !== 'balance',
-          })
-          .returningAll()
-          .executeTakeFirstOrThrow());
+        (await this.records.create(tx, { type: 'order', id }, userId, channel, order.total_amount));
 
       if (payment.channel === 'balance') {
         const saved = await this.succeed(tx, order, payment, payment.payment_no, userId);
@@ -71,15 +60,7 @@ export class OrderPayments {
           pay_params: null,
         };
       }
-      const payParams = await this.gateway.provider.create(this.external(payment));
-      return {
-        payment_id: payment.id,
-        payment_no: payment.payment_no,
-        channel: payment.channel,
-        amount: centsForResponse(payment.amount),
-        status: 'created',
-        pay_params: payParams,
-      };
+      return this.records.present(payment);
     });
   }
 
@@ -95,10 +76,16 @@ export class OrderPayments {
       .select(['id', 'channel', 'biz_id', 'biz_type'])
       .where('payment_no', '=', body.payment_no)
       .executeTakeFirst();
-    if (!payment || payment.channel !== channel || payment.biz_type !== 'order') {
+    if (
+      !payment ||
+      payment.channel !== channel ||
+      !['order', 'demand'].includes(payment.biz_type)
+    ) {
       throw new ApiError(40001, '支付记录无效');
     }
-    return this.applyCallback(payment.id, payment.biz_id, body.trade_no);
+    return payment.biz_type === 'demand'
+      ? this.demands.paymentCallback(payment.biz_id, payment.id, body.trade_no)
+      : this.applyCallback(payment.id, payment.biz_id, body.trade_no);
   }
 
   async devSucceed(userId: string, id: string) {
@@ -112,74 +99,24 @@ export class OrderPayments {
       !payment ||
       payment.user_id !== userId ||
       payment.channel === 'balance' ||
-      payment.biz_type !== 'order'
+      !['order', 'demand'].includes(payment.biz_type)
     ) {
       throw new ApiError(40302, '无权模拟此支付');
     }
-    return this.applyCallback(payment.id, payment.biz_id, `mock-${payment.payment_no}`);
+    const trade = `mock-${payment.payment_no}`;
+    return payment.biz_type === 'demand'
+      ? this.demands.paymentCallback(payment.biz_id, payment.id, trade)
+      : this.applyCallback(payment.id, payment.biz_id, trade);
   }
 
   async closeCreated(tx: Transaction<DB>, id: string) {
-    await tx
-      .updateTable('payments')
-      .set({ status: 'closed' })
-      .where('biz_type', '=', 'order')
-      .where('biz_id', '=', id)
-      .where('status', '=', 'created')
-      .execute();
+    await this.records.closeCreated(tx, { type: 'order', id });
   }
 
   async refund(tx: Transaction<DB>, order: Order, amount: bigint, reason: string | undefined) {
     if (amount <= 0n) return;
     const payment = await this.settledPayment(tx, order);
-    const refundNo = `r_order_${order.id}`;
-    const repeated = await tx
-      .selectFrom('refunds')
-      .select(['amount', 'status'])
-      .where('refund_no', '=', refundNo)
-      .executeTakeFirst();
-    if (repeated?.status === 'succeeded') {
-      if (BigInt(repeated.amount) !== amount) throw new ApiError(40901, '本订单已退款');
-      return;
-    }
-    const refund =
-      repeated ??
-      (await tx
-        .insertInto('refunds')
-        .values({
-          refund_no: refundNo,
-          payment_id: payment.id,
-          amount: amount.toString(),
-          reason: reason ?? null,
-        })
-        .returning(['amount', 'status'])
-        .executeTakeFirstOrThrow());
-    if (BigInt(refund.amount) !== amount || amount > BigInt(payment.amount)) {
-      throw new ApiError(40901, '退款金额无效');
-    }
-
-    let externalNo: string | null = null;
-    if (payment.channel === 'balance') {
-      await this.ledger.post(tx, {
-        userId: order.buyer_id,
-        account: 'balance',
-        purpose: 'order_refund',
-        bizType: 'order',
-        bizId: order.id,
-        change: amount,
-      });
-    } else {
-      externalNo = await this.gateway.provider.refund({
-        ...this.external(payment),
-        refundNo,
-        refundAmount: amount,
-      });
-    }
-    await tx
-      .updateTable('refunds')
-      .set({ status: 'succeeded', channel_refund_no: externalNo })
-      .where('refund_no', '=', refundNo)
-      .execute();
+    await this.records.refund(tx, payment, { type: 'order', id: order.id }, amount, reason);
   }
 
   async settle(tx: Transaction<DB>, order: Order, income: bigint, fee: bigint) {
@@ -198,7 +135,7 @@ export class OrderPayments {
       }
     } else {
       await this.gateway.provider.split({
-        ...this.external(payment),
+        ...this.records.external(payment),
         orderId: order.id,
         expertId: order.expert_id,
         expertIncome: income,
@@ -237,31 +174,8 @@ export class OrderPayments {
     if (payment.status !== 'created' || payment.amount !== order.total_amount) {
       throw new ApiError(40901, '支付状态或金额不一致');
     }
-    if (payment.channel === 'balance' && BigInt(payment.amount) > 0n) {
-      await this.ledger.post(tx, {
-        userId: order.buyer_id,
-        account: 'balance',
-        change: -BigInt(payment.amount),
-        purpose: 'pay_with_balance',
-        bizType: 'order',
-        bizId: order.id,
-      });
-    }
-
     const now = new Date();
-    try {
-      await tx
-        .updateTable('payments')
-        .set({ status: 'succeeded', paid_at: now, channel_trade_no: tradeNo })
-        .where('id', '=', payment.id)
-        .where('status', '=', 'created')
-        .execute();
-    } catch (error) {
-      if ((error as { constraint?: string }).constraint === 'uq_payments_channel_trade') {
-        throw new ApiError(40901, '支付流水已用于其他订单');
-      }
-      throw error;
-    }
+    await this.records.succeed(tx, payment, { type: 'order', id: order.id }, tradeNo, now);
     await tx
       .updateTable('user_coupons')
       .set({ status: 'used' })
@@ -307,16 +221,5 @@ export class OrderPayments {
       .executeTakeFirst();
     if (!payment) throw new ApiError(40901, '订单没有有效的支付记录');
     return payment;
-  }
-
-  private external(payment: Payment): GatewayPayment {
-    if (payment.channel !== 'alipay' && payment.channel !== 'wechat')
-      throw new ApiError(40901, '支付渠道无效');
-    return {
-      paymentId: payment.id,
-      paymentNo: payment.payment_no,
-      channel: payment.channel,
-      amount: BigInt(payment.amount),
-    };
   }
 }
