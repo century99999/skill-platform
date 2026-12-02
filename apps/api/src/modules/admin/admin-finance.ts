@@ -263,9 +263,28 @@ export class AdminFinance {
               .limit(5001)
               .execute()
           : await tx
-              .selectFrom('wallet_ledger')
-              .selectAll()
-              .orderBy('id', 'desc')
+              .selectFrom('wallet_ledger as ledger')
+              .leftJoin('demands as d', (join) =>
+                join.onRef('d.id', '=', 'ledger.biz_id').on('ledger.biz_type', '=', 'demand'),
+              )
+              .leftJoin('orders as o', (join) =>
+                join.onRef('o.id', '=', 'ledger.biz_id').on('ledger.biz_type', '=', 'order'),
+              )
+              .select([
+                'ledger.id',
+                'ledger.account',
+                'ledger.change',
+                'ledger.balance_after',
+                'ledger.purpose',
+                'ledger.biz_type',
+                'ledger.biz_id',
+                'ledger.created_at',
+                sql<string | null>`case
+                  when (d.is_anonymous and d.publisher_id = ledger.user_id)
+                    or (o.buyer_anonymous and o.buyer_id = ledger.user_id) then null
+                  else ledger.user_id::text end`.as('user_id'),
+              ])
+              .orderBy('ledger.id', 'desc')
               .limit(5001)
               .execute();
       const headers =

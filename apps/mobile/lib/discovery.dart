@@ -1,0 +1,410 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'api.dart';
+import 'demands.dart';
+import 'orders.dart';
+import 'social.dart';
+import 'widgets.dart';
+
+List<Record> flattenCategories(Object? input, [String prefix = '']) => [
+  for (final item in records(input)) ...[
+    {...item, 'label': '$prefix${item['name']}'},
+    ...flattenCategories(item['children'], '${item['name']} / '),
+  ],
+];
+
+Future<List<Record>> getCategories(SkillApi api) async =>
+    flattenCategories(await api.call('GET', '/categories'));
+
+class DiscoveryPage extends ConsumerWidget {
+  const DiscoveryPage({super.key});
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final city = ref.watch(cityProvider);
+    return LoadedPage(
+      key: ValueKey(city),
+      load: (api) => api.get(
+        '/home/feed',
+        query: {if (city.isNotEmpty) 'city_code': city},
+      ),
+      builder: (context, data, reload) => [
+        Row(
+          children: [
+            Expanded(
+              child: OutlinedButton.icon(
+                onPressed: () => openPage(context, const SearchPage()),
+                icon: const Icon(Icons.search),
+                label: const Text('搜索技能或达人'),
+              ),
+            ),
+            IconButton(
+              tooltip: '选择城市',
+              onPressed: () => openPage(context, const CitiesPage()),
+              icon: const Icon(Icons.location_city_outlined),
+            ),
+            IconButton(
+              tooltip: '附近',
+              onPressed: () => openPage(context, const NearbyPage()),
+              icon: const Icon(Icons.near_me_outlined),
+            ),
+          ],
+        ),
+        for (final banner in records(data['banners']).take(2))
+          if (str(banner, 'image_url').startsWith('https://'))
+            ClipRRect(
+              borderRadius: BorderRadius.circular(14),
+              child: Image.network(
+                str(banner, 'image_url'),
+                height: 135,
+                width: double.infinity,
+                fit: BoxFit.cover,
+                errorBuilder: (_, _, _) => const SizedBox.shrink(),
+              ),
+            ),
+        const SectionHeading('技能分类'),
+        Wrap(
+          spacing: 6,
+          runSpacing: 3,
+          children: [
+            ActionChip(
+              label: const Text('全部技能'),
+              onPressed: () => openPage(context, const SkillList()),
+            ),
+            for (final category in records(data['categories']))
+              ActionChip(
+                label: Text(str(category, 'name')),
+                onPressed: () =>
+                    openPage(context, SkillList(category: category)),
+              ),
+          ],
+        ),
+        const SectionHeading('推荐技能'),
+        if (records(data['recommended_skills']).isEmpty)
+          const Text('当前城市暂无推荐技能'),
+        for (final row in records(data['recommended_skills'])) SkillTile(row),
+        if (records(data['recommended_experts']).isNotEmpty)
+          const SectionHeading('推荐达人'),
+        for (final row in records(data['recommended_experts'])) PersonTile(row),
+      ],
+    );
+  }
+}
+
+class SkillTile extends StatelessWidget {
+  const SkillTile(this.row, {super.key});
+  final Record row;
+  @override
+  Widget build(BuildContext context) {
+    final expert = object(row['expert']);
+    return Card(
+      child: ListTile(
+        title: Text(str(row, 'title')),
+        subtitle: Text(
+          [
+            str(expert, 'nickname'),
+            if (row['distance_m'] is num)
+              '${(row['distance_m'] as num).round()} 米',
+            if (row['rating_avg'] is num && (row['rating_avg'] as num) > 0)
+              '${row['rating_avg']} 分',
+          ].where((item) => item.isNotEmpty).join(' · '),
+        ),
+        trailing: Text(
+          '${money(row['price'])} / ${localized(row['price_unit'])}',
+        ),
+        onTap: () => openPage(context, SkillDetail(str(row, 'id'))),
+      ),
+    );
+  }
+}
+
+class SkillList extends ConsumerStatefulWidget {
+  const SkillList({super.key, this.category});
+  final Record? category;
+  @override
+  ConsumerState<SkillList> createState() => _SkillListState();
+}
+
+class _SkillListState extends ConsumerState<SkillList> {
+  String _sort = 'recommend';
+  Record? _selected;
+  @override
+  void initState() {
+    super.initState();
+    _selected = widget.category;
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final city = ref.watch(cityProvider);
+    return Scaffold(
+      appBar: AppBar(
+        title: Text(_selected == null ? '全部技能' : str(_selected!, 'name')),
+      ),
+      body: Column(
+        children: [
+          if (records(widget.category?['children']).isNotEmpty)
+            Wrap(
+              spacing: 8,
+              children: [
+                ActionChip(
+                  label: const Text('全部'),
+                  onPressed: () => setState(() => _selected = widget.category),
+                ),
+                for (final child in records(widget.category?['children']))
+                  ActionChip(
+                    label: Text(str(child, 'name')),
+                    onPressed: () => setState(() => _selected = child),
+                  ),
+              ],
+            ),
+          SegmentedButton<String>(
+            segments: const [
+              ButtonSegment(value: 'recommend', label: Text('推荐')),
+              ButtonSegment(value: 'price', label: Text('价格')),
+              ButtonSegment(value: 'rating', label: Text('评分')),
+            ],
+            selected: {_sort},
+            onSelectionChanged: (items) => setState(() => _sort = items.first),
+          ),
+          Expanded(
+            child: PagedList(
+              key: ValueKey('$_sort:${_selected?['id']}:$city'),
+              path: '/skills',
+              query: {
+                'sort': _sort,
+                if (_selected != null) 'category_id': _selected!['id'],
+                if (city.isNotEmpty) 'city_code': city,
+              },
+              row: SkillTile.new,
+              empty: '暂无符合条件的技能',
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class SkillDetail extends StatelessWidget {
+  const SkillDetail(this.id, {super.key});
+  final String id;
+  @override
+  Widget build(BuildContext context) => LoadedPage(
+    title: '技能详情',
+    load: (api) => api.get('/skills/$id'),
+    builder: (context, row, reload) {
+      final expert = object(row['expert']);
+      return [
+        Text(
+          str(row, 'title'),
+          style: Theme.of(context).textTheme.headlineSmall,
+        ),
+        const SizedBox(height: 8),
+        Text(
+          '${money(row['price'])} / ${localized(row['price_unit'])}',
+          style: Theme.of(context).textTheme.titleLarge,
+        ),
+        const SectionHeading('服务方式'),
+        Wrap(
+          spacing: 8,
+          children: [
+            for (final mode in row['service_modes'] as List? ?? [])
+              Chip(label: Text(localized(mode))),
+          ],
+        ),
+        const SectionHeading('技能介绍'),
+        Text(str(row, 'description')),
+        if (expert.isNotEmpty) ...[
+          const SectionHeading('达人'),
+          PersonTile(expert),
+        ],
+        const SectionHeading('评价'),
+        ListTile(
+          title: Text('${row['rating_avg'] ?? 0} 分'),
+          subtitle: Text('${row['rating_count'] ?? 0} 条评价'),
+        ),
+        if (row['estimated_trip_fee'] != null)
+          ListTile(
+            title: const Text('预估车费'),
+            trailing: Text(money(row['estimated_trip_fee'])),
+          ),
+        FilledButton(
+          onPressed: () => openPage(context, CheckoutPage(skill: row)),
+          child: const Text('预约下单'),
+        ),
+      ];
+    },
+  );
+}
+
+class SearchPage extends StatefulWidget {
+  const SearchPage({super.key});
+  @override
+  State<SearchPage> createState() => _SearchPageState();
+}
+
+class _SearchPageState extends State<SearchPage> {
+  String _query = '';
+  String _type = 'skill';
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('搜索')),
+    body: Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.all(16),
+          child: TextField(
+            textInputAction: TextInputAction.search,
+            onSubmitted: (text) => setState(() => _query = text.trim()),
+            decoration: const InputDecoration(
+              labelText: '关键词',
+              prefixIcon: Icon(Icons.search),
+            ),
+          ),
+        ),
+        SegmentedButton<String>(
+          segments: const [
+            ButtonSegment(value: 'skill', label: Text('技能')),
+            ButtonSegment(value: 'user', label: Text('达人')),
+            ButtonSegment(value: 'demand', label: Text('需求')),
+          ],
+          selected: {_type},
+          onSelectionChanged: (items) => setState(() => _type = items.first),
+        ),
+        if (_query.isNotEmpty)
+          Expanded(
+            child: PagedList(
+              key: ValueKey('$_type:$_query'),
+              path: '/search',
+              query: {'type': _type, 'q': _query},
+              empty: '未找到匹配内容',
+              row: (row) => switch (_type) {
+                'user' => PersonTile(row),
+                'demand' => DemandTile(row),
+                _ => SkillTile(row),
+              },
+            ),
+          ),
+      ],
+    ),
+  );
+}
+
+class CitiesPage extends ConsumerWidget {
+  const CitiesPage({super.key});
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => LoadedPage(
+    title: '选择城市',
+    load: (api) async => {'items': await api.call('GET', '/cities/hot')},
+    builder: (context, data, reload) => [
+      ListTile(
+        title: const Text('不限城市'),
+        onTap: () {
+          ref.read(cityProvider.notifier).choose('');
+          Navigator.pop(context);
+        },
+      ),
+      for (final city in records(data['items']))
+        ListTile(
+          title: Text(str(city, 'name')),
+          onTap: () {
+            ref.read(cityProvider.notifier).choose(str(city, 'code'));
+            Navigator.pop(context);
+          },
+        ),
+    ],
+  );
+}
+
+class NearbyPage extends StatefulWidget {
+  const NearbyPage({super.key});
+  @override
+  State<NearbyPage> createState() => _NearbyPageState();
+}
+
+class _NearbyPageState extends State<NearbyPage> {
+  final _latitude = TextEditingController();
+  final _longitude = TextEditingController();
+  Record? _point;
+  bool _people = false;
+
+  @override
+  void dispose() {
+    _latitude.dispose();
+    _longitude.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('附近')),
+    body: Column(
+      children: [
+        Padding(
+          padding: const EdgeInsets.all(16),
+          child: Row(
+            children: [
+              Expanded(
+                child: TextField(
+                  controller: _latitude,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                    signed: true,
+                  ),
+                  decoration: const InputDecoration(labelText: '纬度'),
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: TextField(
+                  controller: _longitude,
+                  keyboardType: const TextInputType.numberWithOptions(
+                    decimal: true,
+                    signed: true,
+                  ),
+                  decoration: const InputDecoration(labelText: '经度'),
+                ),
+              ),
+              IconButton(
+                tooltip: '查找附近',
+                icon: const Icon(Icons.search),
+                onPressed: () {
+                  final latitude = double.tryParse(_latitude.text);
+                  final longitude = double.tryParse(_longitude.text);
+                  if (latitude == null ||
+                      longitude == null ||
+                      !latitude.isFinite ||
+                      !longitude.isFinite ||
+                      latitude.abs() > 90 ||
+                      longitude.abs() > 180) {
+                    toast(context, '请输入有效经纬度');
+                    return;
+                  }
+                  setState(() => _point = {'lat': latitude, 'lng': longitude});
+                },
+              ),
+            ],
+          ),
+        ),
+        SegmentedButton<bool>(
+          segments: const [
+            ButtonSegment(value: false, label: Text('技能')),
+            ButtonSegment(value: true, label: Text('达人')),
+          ],
+          selected: {_people},
+          onSelectionChanged: (items) => setState(() => _people = items.first),
+        ),
+        if (_point != null)
+          Expanded(
+            child: PagedList(
+              key: ValueKey('$_people:$_point'),
+              path: _people ? '/nearby/users' : '/nearby/skills',
+              query: _point!,
+              row: (row) => _people ? PersonTile(row) : SkillTile(row),
+            ),
+          ),
+      ],
+    ),
+  );
+}

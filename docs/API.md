@@ -136,6 +136,7 @@
 | POST | `/demands/{id}/applications` | 达人报名 `{message, quote}`（需实名 + 已是达人） |
 | DELETE | `/demands/{id}/applications/me` | 撤回报名 |
 | POST | `/demands/{id}/choose` | 发布人选中达人 `{application_id}` → **自动生成订单**，预付款转为订单款 |
+| GET | `/demands/{id}/payment` | 发布者继续未过期的原预付支付单 |
 | GET | `/demands/{id}/close-preview` | 关闭前预览：可退金额、原因说明 |
 | POST | `/demands/{id}/close` | 关闭需求 `{reason}` → 原路退款 |
 

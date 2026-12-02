@@ -89,6 +89,7 @@ describe('M7 Admin', () => {
         await tx.deleteFrom('disputes').where('order_id', 'in', orders).execute();
         await tx.deleteFrom('order_events').where('order_id', 'in', orders).execute();
         await tx.deleteFrom('orders').where('id', 'in', orders).execute();
+        await tx.deleteFrom('demands').where('publisher_id', 'in', userIds).execute();
         await tx.deleteFrom('skills').where('user_id', 'in', userIds).execute();
         await tx.deleteFrom('reports').where('reporter_id', 'in', userIds).execute();
         await tx
@@ -404,6 +405,39 @@ describe('M7 Admin', () => {
     expect(users.body.data.items).toContainEqual(
       expect.objectContaining({ id: user.user_id, nickname: '已通过测试昵称' }),
     );
+
+    await fund(user, 2000n);
+    const category = await db
+      .selectFrom('skill_categories')
+      .select('id')
+      .where('name', '=', '摄影服务')
+      .executeTakeFirstOrThrow();
+    const anon = await idempotent(user, 'demands', 'create:demand', {
+      category_id: category.id,
+      theme: '后台匿名流水测试',
+      budget: 1400,
+      service_mode: 'online',
+      meeting_time: new Date(Date.now() + 7200000).toISOString(),
+      is_anonymous: true,
+      channel: 'balance',
+    }).expect(201);
+    const walletCsv = observed(
+      await api()
+        .post(`${root}/admin/finance/ledger/wallet/export`)
+        .set(admin('finance'))
+        .send({})
+        .expect(200),
+      'export_ledger',
+    ).csv as string;
+    const ledgerRow = walletCsv
+      .split('\n')
+      .find((line) => line.includes(`"pay_with_balance","demand","${anon.body.data.id}"`));
+    expect(ledgerRow?.split(',')[1]).toBe('""');
+    await api()
+      .post(`${root}/demands/${anon.body.data.id}/close`)
+      .set(bearer(user.access_token))
+      .send({})
+      .expect(200);
 
     for (const banned of [true, false]) {
       const result = await api()

@@ -93,6 +93,13 @@ export class DemandController {
     return this.demands.choose(actor.sub, id, body.application_id);
   }
 
+  @Get(':id/payment')
+  @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard)
+  payment(@Param() { id }: EntityIdDto, @CurrentActor() actor: Actor) {
+    return this.demands.pendingPayment(actor.sub, id);
+  }
+
   @Get(':id/close-preview')
   @ApiBearerAuth()
   @UseGuards(JwtAuthGuard)

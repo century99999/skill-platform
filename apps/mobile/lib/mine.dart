@@ -1,0 +1,729 @@
+import 'package:material_ui/material_ui.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import 'api.dart';
+import 'discovery.dart';
+import 'social.dart';
+import 'widgets.dart';
+
+class MinePage extends ConsumerWidget {
+  const MinePage({super.key});
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => LoadedPage(
+    load: (api) => api.get('/account/me'),
+    builder: (context, row, reload) => [
+      Card(
+        child: ListTile(
+          leading: const CircleAvatar(child: Icon(Icons.person_outline)),
+          title: Text(str(row, 'nickname')),
+          subtitle: Text(
+            '${str(row, 'phone_masked')} · ${row['is_verified'] == true ? '已实名' : '未实名'}',
+          ),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => openPage(context, UserPage(str(row, 'id'))),
+        ),
+      ),
+      _entry(
+        context,
+        Icons.edit_outlined,
+        '编辑资料',
+        EditProfile(initial: row, onSaved: reload),
+      ),
+      _entry(
+        context,
+        Icons.verified_user_outlined,
+        '实名认证',
+        const IdentityPage(),
+      ),
+      _entry(
+        context,
+        Icons.account_balance_wallet_outlined,
+        '钱包与提现',
+        const WalletPage(),
+      ),
+      _entry(context, Icons.handyman_outlined, '我的技能', const MySkills()),
+      _entry(
+        context,
+        Icons.people_outline,
+        '关注',
+        const SocialList(title: '我的关注', path: '/me/following'),
+      ),
+      _entry(context, Icons.settings_outlined, '设置', const SettingsPage()),
+      const SizedBox(height: 12),
+      SubmitButton(
+        '退出登录',
+        () => ref.read(apiProvider).logout(),
+        outlined: true,
+      ),
+    ],
+  );
+
+  Widget _entry(
+    BuildContext context,
+    IconData icon,
+    String name,
+    Widget page,
+  ) => ListTile(
+    leading: Icon(icon),
+    title: Text(name),
+    trailing: const Icon(Icons.chevron_right),
+    onTap: () => openPage(context, page),
+  );
+}
+
+class EditProfile extends ConsumerStatefulWidget {
+  const EditProfile({
+    super.key,
+    required this.initial,
+    this.initialized,
+    this.onSaved,
+  });
+  final Record initial;
+  final VoidCallback? initialized;
+  final VoidCallback? onSaved;
+  @override
+  ConsumerState<EditProfile> createState() => _EditProfileState();
+}
+
+class _EditProfileState extends ConsumerState<EditProfile> {
+  late final TextEditingController _nickname;
+  late final TextEditingController _bio;
+  late int _gender;
+  bool get first => widget.initialized != null;
+  @override
+  void initState() {
+    super.initState();
+    _nickname = TextEditingController(
+      text: first ? '' : str(widget.initial, 'nickname'),
+    );
+    _bio = TextEditingController(text: str(widget.initial, 'bio'));
+    _gender = 0;
+  }
+
+  @override
+  void dispose() {
+    _nickname.dispose();
+    _bio.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: Text(first ? '完善资料' : '编辑资料')),
+    body: ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        TextField(
+          controller: _nickname,
+          maxLength: first ? 30 : 40,
+          decoration: const InputDecoration(labelText: '昵称'),
+        ),
+        if (first)
+          DropdownButtonFormField<int>(
+            initialValue: _gender,
+            decoration: const InputDecoration(labelText: '性别'),
+            items: const [
+              DropdownMenuItem(value: 0, child: Text('暂不设置')),
+              DropdownMenuItem(value: 1, child: Text('男')),
+              DropdownMenuItem(value: 2, child: Text('女')),
+            ],
+            onChanged: (value) {
+              if (value != null) setState(() => _gender = value);
+            },
+          ),
+        if (!first)
+          TextField(
+            controller: _bio,
+            maxLength: 500,
+            maxLines: 4,
+            decoration: const InputDecoration(labelText: '个人简介'),
+          ),
+        const SizedBox(height: 16),
+        SubmitButton('保存资料', () async {
+          final nickname = _nickname.text.trim();
+          if (nickname.isEmpty) throw const ApiException('请输入昵称');
+          final api = ref.read(apiProvider);
+          if (first) {
+            await api.post('/account/profile/init', {
+              'nickname': nickname,
+              'gender': _gender,
+            });
+            if (mounted) widget.initialized?.call();
+          } else {
+            await api.put('/me/profile', {
+              'nickname': nickname,
+              'bio': _bio.text.trim(),
+            });
+            if (context.mounted) {
+              widget.onSaved?.call();
+              Navigator.pop(context);
+            }
+          }
+        }),
+        if (first)
+          SubmitButton(
+            '切换账号',
+            () => ref.read(apiProvider).logout(),
+            outlined: true,
+          ),
+      ],
+    ),
+  );
+}
+
+class IdentityPage extends StatelessWidget {
+  const IdentityPage({super.key});
+  @override
+  Widget build(BuildContext context) => LoadedPage(
+    title: '实名认证',
+    load: (api) => api.get('/identity/status'),
+    builder: (context, data, reload) {
+      final realName = object(data['real_name']);
+      return [
+        ListTile(
+          leading: const Icon(Icons.verified_user_outlined),
+          title: const Text('实名认证'),
+          subtitle: Text(localized(realName['status'])),
+        ),
+        if (realName['status'] != 'passed' && demoMode)
+          IdentityForm(onFinished: reload),
+        if (realName['status'] != 'passed' && !demoMode)
+          const Text('当前版本尚未配置人脸服务'),
+        if (realName['status'] == 'passed')
+          ListTile(
+            title: const Text('职业资质'),
+            onTap: () => openPage(context, const Qualifications()),
+          ),
+      ];
+    },
+  );
+}
+
+class IdentityForm extends ConsumerStatefulWidget {
+  const IdentityForm({super.key, required this.onFinished});
+  final VoidCallback onFinished;
+  @override
+  ConsumerState<IdentityForm> createState() => _IdentityFormState();
+}
+
+class _IdentityFormState extends ConsumerState<IdentityForm> {
+  final _name = TextEditingController();
+  final _card = TextEditingController();
+  String? _token;
+  @override
+  void dispose() {
+    _name.dispose();
+    _card.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      TextField(
+        controller: _name,
+        enabled: _token == null,
+        maxLength: 40,
+        decoration: const InputDecoration(labelText: '测试姓名'),
+      ),
+      TextField(
+        controller: _card,
+        enabled: _token == null,
+        maxLength: 18,
+        obscureText: true,
+        enableSuggestions: false,
+        autocorrect: false,
+        decoration: const InputDecoration(labelText: '测试身份证号'),
+      ),
+      const Text('开发模拟环境，请使用测试资料'),
+      const SizedBox(height: 10),
+      SubmitButton('提交模拟实名', () async {
+        final api = ref.read(apiProvider);
+        if (_token == null) {
+          final id = _card.text.trim().toUpperCase();
+          if (_name.text.trim().isEmpty ||
+              !RegExp(r'^[1-9]\d{16}[0-9X]$').hasMatch(id)) {
+            throw const ApiException('请填写测试姓名和有效格式的证件号');
+          }
+          final result = await api.post('/identity/face/start', {
+            'real_name': _name.text.trim(),
+            'id_card': id,
+          });
+          if (!mounted) return;
+          setState(() => _token = str(result, 'biz_token'));
+        }
+        final result = await api.post('/identity/face/finish', {
+          'biz_token': _token,
+        });
+        if (!context.mounted) return;
+        if (result['status'] != 'passed') {
+          setState(() => _token = null);
+          throw ApiException(
+            str(result, 'fail_reason').isNotEmpty
+                ? str(result, 'fail_reason')
+                : '未通过核验',
+          );
+        }
+        _card.clear();
+        _name.clear();
+        toast(context, '实名认证已通过');
+        widget.onFinished();
+      }),
+    ],
+  );
+}
+
+class Qualifications extends ConsumerWidget {
+  const Qualifications({super.key});
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => LoadedPage(
+    title: '职业资质',
+    load: (api) async => {
+      'items': await api.call('GET', '/identity/certifications'),
+    },
+    builder: (context, data, reload) => [
+      for (final row in records(data['items']))
+        ListTile(
+          title: Text(str(row, 'title')),
+          trailing: Text(localized(row['status'])),
+        ),
+      SubmitButton('提交资质', () async {
+        final title = await askText(context, '资质名称', limit: 80);
+        if (title == null || title.isEmpty || !context.mounted) return;
+        final url = await askText(context, '证明材料 HTTPS 地址', limit: 2048);
+        if (url == null || url.isEmpty) return;
+        await ref.read(apiProvider).post('/identity/certifications', {
+          'cert_type': 'qualification',
+          'title': title,
+          'proof_url': url,
+        });
+        if (context.mounted) reload();
+      }),
+    ],
+  );
+}
+
+class WalletPage extends StatelessWidget {
+  const WalletPage({super.key});
+  @override
+  Widget build(BuildContext context) => LoadedPage(
+    title: '钱包与提现',
+    load: (api) => api.get('/me/wallet'),
+    builder: (context, data, reload) => [
+      Card(
+        child: Padding(
+          padding: const EdgeInsets.all(20),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              const Text('可用余额'),
+              Text(
+                money(data['balance']),
+                style: Theme.of(context).textTheme.headlineLarge,
+              ),
+              Text('冻结 ${money(data['frozen'])} · 虚拟币 ${data['coin_balance']}'),
+            ],
+          ),
+        ),
+      ),
+      FilledButton(
+        onPressed: () async {
+          await Navigator.of(context).push(
+            MaterialPageRoute<void>(
+              builder: (_) => WithdrawPage(minimum: data['min_withdraw']),
+            ),
+          );
+          if (context.mounted) reload();
+        },
+        child: const Text('申请提现'),
+      ),
+      ListTile(
+        title: const Text('提现记录'),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: () => openPage(
+          context,
+          Scaffold(
+            appBar: AppBar(title: const Text('提现记录')),
+            body: PagedList(
+              path: '/me/withdrawals',
+              row: (row) => Card(
+                child: ListTile(
+                  title: Text(
+                    '${money(row['amount'])} · ${localized(row['status'])}',
+                  ),
+                  subtitle: Text(
+                    row['reject_reason']?.toString() ??
+                        localTime(row['created_at']),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+      ListTile(
+        title: const Text('钱包流水'),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: () => openPage(
+          context,
+          Scaffold(
+            appBar: AppBar(title: const Text('钱包流水')),
+            body: PagedList(
+              path: '/me/wallet/ledger',
+              query: const {'account': 'balance'},
+              row: (row) => Card(
+                child: ListTile(
+                  title: Text(money(row['change'])),
+                  subtitle: Text(localTime(row['created_at'])),
+                  trailing: Text('余额 ${money(row['balance_after'])}'),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
+    ],
+  );
+}
+
+class WithdrawPage extends ConsumerStatefulWidget {
+  const WithdrawPage({super.key, this.minimum});
+  final Object? minimum;
+  @override
+  ConsumerState<WithdrawPage> createState() => _WithdrawPageState();
+}
+
+class _WithdrawPageState extends ConsumerState<WithdrawPage> {
+  final _amount = TextEditingController();
+  final _name = TextEditingController();
+  final _account = TextEditingController();
+  String? _key;
+  @override
+  void dispose() {
+    _amount.dispose();
+    _name.dispose();
+    _account.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: const Text('申请提现')),
+    body: ListView(
+      padding: const EdgeInsets.all(16),
+      children: [
+        Text('最低提现 ${money(widget.minimum)}'),
+        const SizedBox(height: 12),
+        TextField(
+          controller: _amount,
+          keyboardType: TextInputType.number,
+          onChanged: (_) => _key = null,
+          decoration: const InputDecoration(labelText: '提现金额（分）'),
+        ),
+        const SizedBox(height: 12),
+        TextField(
+          controller: _name,
+          onChanged: (_) => _key = null,
+          decoration: const InputDecoration(labelText: '收款人'),
+        ),
+        const SizedBox(height: 12),
+        TextField(
+          controller: _account,
+          onChanged: (_) => _key = null,
+          decoration: const InputDecoration(labelText: '银行卡号'),
+          enableSuggestions: false,
+          keyboardType: TextInputType.number,
+        ),
+        const SizedBox(height: 12),
+        SubmitButton('提交提现申请', () async {
+          final amount = int.tryParse(_amount.text.trim());
+          if (amount == null ||
+              amount < (int.tryParse('${widget.minimum}') ?? 1) ||
+              amount > 9007199254740991 ||
+              _name.text.trim().isEmpty ||
+              _account.text.trim().isEmpty) {
+            throw const ApiException('请填写有效金额和收款资料');
+          }
+          final api = ref.read(apiProvider);
+          await api.post('/me/withdrawals', {
+            'amount': amount,
+            'channel': 'bank',
+            'account_info': {
+              'name': _name.text.trim(),
+              'account': _account.text.trim(),
+            },
+          }, _key ??= api.key());
+          if (context.mounted) {
+            toast(context, '提现已提交审核');
+            Navigator.pop(context);
+          }
+        }),
+      ],
+    ),
+  );
+}
+
+class MySkills extends ConsumerWidget {
+  const MySkills({super.key});
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => LoadedPage(
+    title: '我的技能',
+    load: (api) => api.get('/me/skills'),
+    builder: (context, data, reload) {
+      final api = ref.read(apiProvider);
+      void edit(Record? row) async {
+        await Navigator.of(context)
+            .push(MaterialPageRoute<void>(builder: (_) => EditSkill(row: row)));
+        if (context.mounted) reload();
+      }
+
+      return [
+        FilledButton(onPressed: () => edit(null), child: const Text('发布技能')),
+        const SizedBox(height: 12),
+        for (final row in records(data['items']))
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(
+                children: [
+                  ListTile(
+                    title: Text(str(row, 'title')),
+                    subtitle: Text(
+                      row['status'] == 'online'
+                          ? '已上架'
+                          : localized(row['status']),
+                    ),
+                    trailing: Text(money(row['price'])),
+                    onTap: () => edit(row),
+                  ),
+                  Wrap(
+                    spacing: 8,
+                    children: [
+                      if (['online', 'offline'].contains(row['status']))
+                        SubmitButton(row['status'] == 'online' ? '下架' : '上架', () async {
+                          await api.post(
+                            '/me/skills/${row['id']}/${row['status'] == 'online' ? 'offline' : 'online'}',
+                          );
+                          if (context.mounted) reload();
+                        }, outlined: true),
+                      if (row['status'] == 'online' &&
+                          row['is_recommended'] != true)
+                        SubmitButton('设为主推', () async {
+                          await api.post('/me/skills/${row['id']}/recommend');
+                          if (context.mounted) reload();
+                        }, outlined: true),
+                      if (demoMode && row['status'] == 'reviewing')
+                        SubmitButton('模拟审核通过', () async {
+                          await api.call(
+                            'POST',
+                            '/dev/skills/${row['id']}/review',
+                            development: true,
+                            data: {'decision': 'pass'},
+                          );
+                          if (context.mounted) reload();
+                        }),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+      ];
+    },
+  );
+}
+
+class EditSkill extends StatelessWidget {
+  const EditSkill({super.key, this.row});
+  final Record? row;
+  @override
+  Widget build(BuildContext context) => LoadedPage(
+    title: row == null ? '发布技能' : '编辑技能',
+    load: (api) async => {'categories': await getCategories(api)},
+    builder: (context, data, reload) => [
+      SkillForm(categories: records(data['categories']), row: row),
+    ],
+  );
+}
+
+class SkillForm extends ConsumerStatefulWidget {
+  const SkillForm({super.key, required this.categories, this.row});
+  final List<Record> categories;
+  final Record? row;
+  @override
+  ConsumerState<SkillForm> createState() => _SkillFormState();
+}
+
+class _SkillFormState extends ConsumerState<SkillForm> {
+  late final TextEditingController _title;
+  late final TextEditingController _description;
+  late final TextEditingController _price;
+  int? _category;
+  late String _unit;
+  late Set<String> _modes;
+
+  @override
+  void initState() {
+    super.initState();
+    final row = widget.row ?? {};
+    _title = TextEditingController(text: str(row, 'title'));
+    _description = TextEditingController(text: str(row, 'description'));
+    _price = TextEditingController(text: str(row, 'price'));
+    _category = row['category_id'] as int?;
+    _unit = row['price_unit']?.toString() ?? 'hour';
+    _modes = (row['service_modes'] as List? ?? ['online'])
+        .whereType<String>()
+        .toSet();
+  }
+
+  @override
+  void dispose() {
+    _title.dispose();
+    _description.dispose();
+    _price.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) => Column(
+    crossAxisAlignment: CrossAxisAlignment.stretch,
+    children: [
+      DropdownButtonFormField<int>(
+        initialValue: widget.categories.any((row) => row['id'] == _category)
+            ? _category
+            : null,
+        isExpanded: true,
+        decoration: const InputDecoration(labelText: '技能分类'),
+        items: [
+          for (final row in widget.categories)
+            DropdownMenuItem(
+              value: row['id'] as int,
+              child: Text(str(row, 'label'), overflow: TextOverflow.ellipsis),
+            ),
+        ],
+        onChanged: (value) => setState(() => _category = value),
+      ),
+      const SizedBox(height: 12),
+      TextField(
+        controller: _title,
+        maxLength: 80,
+        decoration: const InputDecoration(labelText: '技能名称'),
+      ),
+      TextField(
+        controller: _description,
+        maxLength: 2000,
+        maxLines: 4,
+        decoration: const InputDecoration(labelText: '技能介绍'),
+      ),
+      TextField(
+        controller: _price,
+        keyboardType: TextInputType.number,
+        decoration: const InputDecoration(labelText: '单价（分）'),
+      ),
+      const SizedBox(height: 12),
+      DropdownButtonFormField<String>(
+        initialValue: _unit,
+        decoration: const InputDecoration(labelText: '单位'),
+        items: [
+          for (final unit in ['hour', 'session', 'day'])
+            DropdownMenuItem(value: unit, child: Text(localized(unit))),
+        ],
+        onChanged: (value) {
+          if (value != null) setState(() => _unit = value);
+        },
+      ),
+      const SectionHeading('服务方式'),
+      Wrap(
+        spacing: 8,
+        children: [
+          for (final mode in ['online', 'onsite', 'at_store'])
+            FilterChip(
+              label: Text(localized(mode)),
+              selected: _modes.contains(mode),
+              onSelected: (selected) => setState(() {
+                if (selected) {
+                  _modes.add(mode);
+                } else {
+                  _modes.remove(mode);
+                }
+              }),
+            ),
+        ],
+      ),
+      const SizedBox(height: 12),
+      SubmitButton('提交技能审核', () async {
+        final price = int.tryParse(_price.text.trim());
+        if (_category == null ||
+            _title.text.trim().isEmpty ||
+            _description.text.trim().isEmpty ||
+            price == null ||
+            price <= 0 ||
+            price > 9007199254740991 ||
+            _modes.isEmpty) {
+          throw const ApiException('请填写完整技能资料和有效价格');
+        }
+        final api = ref.read(apiProvider);
+        final data = {
+          'category_id': _category,
+          'title': _title.text.trim(),
+          'description': _description.text.trim(),
+          'price': price,
+          'price_unit': _unit,
+          'service_modes': _modes.toList(),
+        };
+        if (widget.row == null) {
+          await api.post('/me/skills', data);
+        } else {
+          await api.put('/me/skills/${widget.row!['id']}', data);
+        }
+        if (context.mounted) Navigator.pop(context);
+      }),
+    ],
+  );
+}
+
+class SettingsPage extends ConsumerWidget {
+  const SettingsPage({super.key});
+  static const settings = {
+    'notify_order': '订单通知',
+    'notify_message': '消息通知',
+    'notify_interaction': '互动通知',
+    'notify_marketing': '运营通知',
+    'hide_from_nearby': '从附近隐藏',
+    'hide_visit_trace': '隐藏访问痕迹',
+    'allow_stranger_msg': '允许陌生人消息',
+    'record_profile_visits': '记录我的访客',
+  };
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) => LoadedPage(
+    title: '设置',
+    load: (api) => api.get('/me/settings'),
+    builder: (context, data, reload) => [
+      for (final setting in settings.entries)
+        SwitchListTile(
+          title: Text(setting.value),
+          value: data[setting.key] == true,
+          onChanged: (value) async {
+            try {
+              await ref.read(apiProvider).put('/me/settings', {
+                setting.key: value,
+              });
+              if (context.mounted) reload();
+            } catch (error) {
+              if (context.mounted) toast(context, error);
+            }
+          },
+        ),
+      ListTile(
+        title: const Text('黑名单'),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: () => openPage(
+          context,
+          const SocialList(title: '黑名单', path: '/me/blocks', blocked: true),
+        ),
+      ),
+    ],
+  );
+}

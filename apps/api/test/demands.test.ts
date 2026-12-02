@@ -327,9 +327,14 @@ describe('M5 demands, prepayment and privacy', () => {
   it('refunds an expired prepaid demand once and closes an unpaid demand without a refund', async () => {
     const owner = await register();
     const paid = await publish(owner);
-    const unpaid = await publish(owner, { channel: 'wechat' });
+    const unpaid = await publish(owner, { channel: 'wechat', is_anonymous: true });
     expect(unpaid.status).toBe('pending_payment');
     await api().get(`${root}/demands/${unpaid.id}`).expect(400);
+    const draftPayment = `${root}/demands/${unpaid.id}/payment`;
+    await api().get(draftPayment).expect(401);
+    const resumed = await api().get(draftPayment).set('Authorization', signed(owner)).expect(200);
+    expect(resumed.body.data).toEqual(unpaid.payment);
+    expect(resumed.text).not.toMatch(/"publisher_id"|"buyer_id"|"user_id"/);
     const old = new Date('1999-01-01T00:00:00Z');
     const now = new Date('2000-01-01T00:00:00Z');
     await db.updateTable('demands').set({ expires_at: old }).where('id', '=', paid.id).execute();
@@ -338,6 +343,7 @@ describe('M5 demands, prepayment and privacy', () => {
     const runs = await Promise.all([jobs.sweep(now), jobs.sweep(now)]);
     expect(runs[0] + runs[1]).toBe(2);
     expect(await jobs.sweep(now)).toBe(0);
+    await api().get(draftPayment).set('Authorization', signed(owner)).expect(409);
     expect(await balance(owner)).toBe('10000');
     const rows = await db
       .selectFrom('demands')

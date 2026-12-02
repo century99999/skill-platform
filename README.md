@@ -27,4 +27,6 @@
 
 在 API 启动后执行 `pnpm --filter @skill-platform/admin dev`，打开 <http://127.0.0.1:5173/>。管理后台的种子登录名为 `admin`、`reviewer`、`finance`、`support`，开发密码均为 `LocalDemoOnly123!`。种子和开发配置仅用于本机，部署时独立配置账号、密钥和可信网关。
 
+移动端位于 `apps/mobile`。模拟器运行方式及 Mock 联调步骤见 [移动端说明](apps/mobile/README.md)。
+
 提交遵循 Conventional Commits。见 [接口设计](docs/API.md)、[开发决策](docs/DECISIONS.md)和[开发进度](docs/PROGRESS.md)。

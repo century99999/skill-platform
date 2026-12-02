@@ -195,6 +195,32 @@ export class DemandService {
     });
   }
 
+  pendingPayment(userId: string, id: string) {
+    return this.db.transaction().execute(async (tx) => {
+      const demand = await this.owned(tx, id, userId);
+      const minutes = await integerSetting(tx, 'order_payment_timeout_minutes', 15);
+      const now = Date.now();
+      if (
+        demand.status !== 'pending_payment' ||
+        +demand.expires_at <= now ||
+        +demand.created_at + minutes * 60000 <= now
+      ) {
+        throw new ApiError(40901, '需求已支付或预付已超时');
+      }
+      const payment = await tx
+        .selectFrom('payments')
+        .selectAll()
+        .where('biz_type', '=', 'demand')
+        .where('biz_id', '=', id)
+        .where('status', '=', 'created')
+        .where('user_id', '=', userId)
+        .where('amount', '=', demand.budget)
+        .executeTakeFirst();
+      if (!payment) throw new ApiError(40901, '需求没有待支付记录');
+      return this.payments.present(payment);
+    });
+  }
+
   async completeLinked(tx: Transaction<DB>, order: Order) {
     if (order.source !== 'demand' || !order.demand_id) return;
     const demand = await this.lock(tx, order.demand_id);
