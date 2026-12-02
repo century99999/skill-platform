@@ -264,12 +264,14 @@ export interface OrderEvents {
 
 export interface Orders {
   accepted_at: Timestamp | null;
+  buyer_deleted_at: Timestamp | null;
   buyer_id: Int8;
   cancel_reason: string | null;
   confirmed_at: Timestamp | null;
   coupon_discount: Generated<Int8>;
   created_at: Generated<Timestamp>;
   demand_id: Int8 | null;
+  expert_deleted_at: Timestamp | null;
   expert_id: Int8;
   expert_income: Generated<Int8>;
   finished_at: Timestamp | null;
@@ -292,6 +294,14 @@ export interface Orders {
   trip_fee: Generated<Int8>;
   unit_price: Int8;
   updated_at: Generated<Timestamp>;
+}
+
+export interface OrderSosEvents {
+  created_at: Generated<Timestamp>;
+  id: Generated<Int8>;
+  location: string;
+  order_id: Int8;
+  user_id: Int8;
 }
 
 export interface Payments {
@@ -356,6 +366,13 @@ export interface Reports {
   status: Generated<string>;
   target_id: Int8;
   target_type: string;
+}
+
+export interface RequestIdempotency {
+  expires_at: Timestamp;
+  key_hash: string;
+  request_hash: string;
+  response: Json;
 }
 
 export interface Reviews {
@@ -477,6 +494,7 @@ export interface Users {
   birthday: Timestamp | null;
   city_code: string | null;
   created_at: Generated<Timestamp>;
+  credit_score: Generated<number>;
   gender: Generated<number>;
   id: Generated<Int8>;
   is_expert: Generated<boolean>;
@@ -574,6 +592,7 @@ export interface Wallets {
 
 export interface Withdrawals {
   account_info_enc: string;
+  account_info_hash: string | null;
   actual_amount: Int8;
   amount: Int8;
   channel: string;
@@ -611,6 +630,7 @@ export interface DB {
   iap_transactions: IapTransactions;
   identity_verifications: IdentityVerifications;
   order_events: OrderEvents;
+  order_sos_events: OrderSosEvents;
   orders: Orders;
   payments: Payments;
   profile_visits: ProfileVisits;
@@ -618,6 +638,7 @@ export interface DB {
   refunds: Refunds;
   report_reasons: ReportReasons;
   reports: Reports;
+  request_idempotency: RequestIdempotency;
   reviews: Reviews;
   schema_migrations: SchemaMigrations;
   skill_categories: SkillCategories;

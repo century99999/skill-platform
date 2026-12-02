@@ -5,8 +5,8 @@ import {
   OnApplicationBootstrap,
 } from '@nestjs/common';
 import { Queue, Worker } from 'bullmq';
-import { requiredEnv } from '../common/env';
 import { DeletionService } from '../modules/account/deletion.service';
+import { jobConnection, jobPrefix } from './job-connection';
 
 const queueName = 'account-maintenance';
 const scheduleName = 'delete-expired-accounts';
@@ -21,16 +21,8 @@ export class AccountJobs implements OnApplicationBootstrap, BeforeApplicationShu
 
   async onApplicationBootstrap() {
     if (process.env.NODE_ENV === 'test' || process.env.ACCOUNT_JOBS_ENABLED === 'false') return;
-    const redis = new URL(requiredEnv('REDIS_URL'));
-    const connection = {
-      host: redis.hostname,
-      port: Number(redis.port || 6379),
-      username: redis.username ? decodeURIComponent(redis.username) : undefined,
-      password: redis.password ? decodeURIComponent(redis.password) : undefined,
-      db: Number(redis.pathname.slice(1) || 0),
-      tls: redis.protocol === 'rediss:' ? {} : undefined,
-    };
-    const prefix = 'skill-platform';
+    const connection = jobConnection();
+    const prefix = jobPrefix;
     this.queue = new Queue(queueName, {
       prefix,
       connection: { ...connection, maxRetriesPerRequest: 1 },

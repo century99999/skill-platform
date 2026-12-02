@@ -12,6 +12,9 @@ import { HomeModule } from './modules/home/home.module';
 import { MineModule } from './modules/mine/mine.module';
 import { IdentityModule } from './modules/identity/identity.module';
 import { AccountJobs } from './jobs/account-jobs';
+import { OrderJobs } from './jobs/order-jobs';
+import { OrderModule } from './modules/home/orders/order.module';
+import { WalletModule } from './modules/mine/wallet/wallet.module';
 
 @ApiTags('Health')
 @Controller('health')
@@ -46,8 +49,10 @@ class HealthController {
     IdentityModule,
     HomeModule,
     MineModule,
+    OrderModule,
+    WalletModule,
   ],
-  providers: [AccountJobs, { provide: APP_GUARD, useClass: RequestSignatureGuard }],
+  providers: [AccountJobs, OrderJobs, { provide: APP_GUARD, useClass: RequestSignatureGuard }],
   controllers: [HealthController],
 })
 export class AppModule {}

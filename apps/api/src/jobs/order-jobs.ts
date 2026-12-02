@@ -1,0 +1,63 @@
+import {
+  BeforeApplicationShutdown,
+  Injectable,
+  Logger,
+  OnApplicationBootstrap,
+} from '@nestjs/common';
+import { Queue, Worker } from 'bullmq';
+import { OrdersService } from '../modules/home/orders/orders.service';
+import { jobConnection, jobPrefix } from './job-connection';
+
+const queueName = 'order-maintenance';
+const timeoutJob = 'order-timeouts';
+const confirmJob = 'order-auto-confirm';
+
+@Injectable()
+export class OrderJobs implements OnApplicationBootstrap, BeforeApplicationShutdown {
+  private readonly logger = new Logger(OrderJobs.name);
+  private queue?: Queue;
+  private worker?: Worker;
+
+  constructor(private readonly orders: OrdersService) {}
+
+  async onApplicationBootstrap() {
+    if (process.env.NODE_ENV === 'test' || process.env.ORDER_JOBS_ENABLED === 'false') return;
+    const connection = jobConnection();
+    this.queue = new Queue(queueName, {
+      prefix: jobPrefix,
+      connection: { ...connection, maxRetriesPerRequest: 1 },
+    });
+    this.queue.on('error', () => this.logger.error('Order maintenance queue unavailable'));
+    const options = {
+      attempts: 3,
+      backoff: { type: 'exponential', delay: 5000 },
+      removeOnComplete: 20,
+      removeOnFail: 30,
+    };
+    await this.queue.upsertJobScheduler(
+      timeoutJob,
+      { every: 60000 },
+      { name: timeoutJob, opts: options },
+    );
+    await this.queue.upsertJobScheduler(
+      confirmJob,
+      { every: 600000 },
+      { name: confirmJob, opts: options },
+    );
+    this.worker = new Worker(
+      queueName,
+      async ({ name }) => {
+        if (name === timeoutJob) await this.orders.sweepTimeouts();
+        else if (name === confirmJob) await this.orders.autoConfirm();
+      },
+      { prefix: jobPrefix, connection: { ...connection, maxRetriesPerRequest: null } },
+    );
+    this.worker.on('error', () => this.logger.error('Order maintenance worker unavailable'));
+    this.worker.on('failed', () => this.logger.error('Order maintenance job failed'));
+  }
+
+  async beforeApplicationShutdown() {
+    await this.worker?.close();
+    await this.queue?.close();
+  }
+}

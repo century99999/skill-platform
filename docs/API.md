@@ -193,6 +193,11 @@ pending_payment ─支付─▶ paid ─达人接单─▶ accepted ─签到─
 
 **车费计算**：`trip_fee = 地图 API 驾车距离(km) × 2(往返) × trip_fee_per_km`，在 `/orders/quote` 计算并锁定到订单。
 
+- 创建订单和发起支付须传 `Idempotency-Key`。同一账号、操作和请求参数在 24 小时内可重复使用同一个键，业务数据与首次成功响应一致。更换参数后使用新键。
+- 下单时以服务端的单价、车费、优惠券和抽成比例生成订单快照。优惠券付款前锁定，未支付取消时按有效期释放，支付成功后标记使用。
+- 本地开发在发起微信或支付宝支付后，可由付款人调用 `POST /dev/payments/{id}/succeed`。路径 ID 为支付记录 ID。Mock 渠道回调也可使用 `{payment_no, trade_no}` 和 `X-Payment-Signature`。签名为 `MOCK_PAYMENT_WEBHOOK_SECRET` 对原始请求体计算的 HMAC-SHA-256 十六进制。
+- 线下签到需要经纬度。订单确认前的纠纷会暂停结算。订单已完成、已取消或已退款后，任一方可隐藏自己的展示记录。
+
 ---
 
 ## 4. MineService · 我的、技能管理、钱包
@@ -220,6 +225,9 @@ pending_payment ─支付─▶ paid ─达人接单─▶ accepted ─签到─
 | GET | `/me/wallet/ledger` | 资金流水 `?account=balance\|coin&cursor=` |
 | POST | `/me/withdrawals` | 申请提现 `{amount, channel, account_info}` → 冻结余额，进入审核 |
 | GET | `/me/withdrawals` | 提现记录 |
+
+- 提现申请需传 `Idempotency-Key`，并使用 `account_info` 对象提交渠道账户资料。账户资料加密保存，列表返回申请状态和金额。
+- 申请后冻结余额。审批通过后进入打款流程，成功扣减冻结金额，拒绝或失败则解冻回余额。
 
 ### 4.3 虚拟币与内购
 
