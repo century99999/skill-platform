@@ -8,6 +8,8 @@ import { RedisConnection, RedisModule } from './common/redis';
 import { RequestSignatureGuard } from './common/request-security';
 import { AccountModule } from './modules/account/account.module';
 import { ConfigModule } from './modules/config/config.module';
+import { HomeModule } from './modules/home/home.module';
+import { MineModule } from './modules/mine/mine.module';
 import { IdentityModule } from './modules/identity/identity.module';
 import { AccountJobs } from './jobs/account-jobs';
 
@@ -35,7 +37,16 @@ class HealthController {
 }
 
 @Module({
-  imports: [DatabaseModule, RedisModule, AuthModule, AccountModule, ConfigModule, IdentityModule],
+  imports: [
+    DatabaseModule,
+    RedisModule,
+    AuthModule,
+    AccountModule,
+    ConfigModule,
+    IdentityModule,
+    HomeModule,
+    MineModule,
+  ],
   providers: [AccountJobs, { provide: APP_GUARD, useClass: RequestSignatureGuard }],
   controllers: [HealthController],
 })

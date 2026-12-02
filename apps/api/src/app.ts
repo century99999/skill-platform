@@ -8,7 +8,9 @@ import { ApiExceptionFilter, ApiError, requestContext, ResponseInterceptor } fro
 export async function createApp() {
   const app = await NestFactory.create(AppModule, { abortOnError: false, rawBody: true });
   app.use(requestContext);
-  app.setGlobalPrefix('api/v1', { exclude: [{ path: 'health', method: RequestMethod.GET }] });
+  app.setGlobalPrefix('api/v1', {
+    exclude: [{ path: 'health', method: RequestMethod.GET }, 'dev/{*path}'],
+  });
   app.useGlobalInterceptors(new ResponseInterceptor());
   app.useGlobalFilters(new ApiExceptionFilter());
   app.useGlobalPipes(

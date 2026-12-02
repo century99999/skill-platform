@@ -113,6 +113,7 @@ export interface ContentAudits {
   machine_labels: Json | null;
   machine_result: string | null;
   manual_result: string | null;
+  superseded_at: Timestamp | null;
 }
 
 export interface CouponTemplates {
@@ -399,6 +400,7 @@ export interface SkillMedia {
 export interface Skills {
   category_id: number;
   created_at: Generated<Timestamp>;
+  deleted_at: Timestamp | null;
   description: string;
   id: Generated<Int8>;
   is_recommended: Generated<boolean>;

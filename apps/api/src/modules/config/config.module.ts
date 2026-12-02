@@ -8,5 +8,6 @@ import { ConfigService } from './config.service';
   imports: [AuthModule, ProvidersModule],
   controllers: [ConfigController],
   providers: [ConfigService],
+  exports: [ConfigService],
 })
 export class ConfigModule {}

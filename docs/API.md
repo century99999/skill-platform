@@ -116,6 +116,13 @@
 | PUT | `/me/location` | 上报位置 `{lat, lng, city_code}`（前台每 10 分钟最多 1 次） |
 | GET | `/search` | 搜索 `?q=&type=user\|skill\|demand` |
 
+**技能浏览与附近查询**
+
+- 列表返回 `{items,next_cursor}`。排序支持 `recommend`、`distance`、`price` 和 `rating`，并以技能 ID 区分页内同分记录。
+- 距离相关请求可传 `lat` 和 `lng`。已登录且上报位置的账号可使用最近位置。附近接口默认半径 10 公里，可查询 0.1 至 200 公里。
+- 附近接口使用 PostGIS，返回距离单位为米，隐私设置可以隐藏距离或退出附近结果。技能详情可返回整数分的预估车费，实际金额以后端下单报价为准。
+- 搜索根据 `type` 返回技能、用户或已公开的需求摘要。当前需求搜索摘要省略发布人资料。
+
 **推荐排序建议**：`score = 相关度 × 等级权重(grade_levels.recommend_weight) × 评分因子 × 距离衰减`，并对新达人做一定曝光扶持。
 
 ### 3.2 派单（需求）
@@ -197,9 +204,13 @@ pending_payment ─支付─▶ paid ─达人接单─▶ accepted ─签到─
 | GET | `/me/skills` | 我的技能列表 |
 | POST | `/me/skills` | 申请 / 新建技能 `{category_id, title, description, price, price_unit, service_modes, service_radius_km, media[]}` → `reviewing` |
 | PUT | `/me/skills/{id}` | 编辑（编辑后重新进入审核） |
+| DELETE | `/me/skills/{id}` | 删除展示入口并保留业务关联 |
 | POST | `/me/skills/{id}/online` / `offline` | 上架 / 下架 |
 | POST | `/me/skills/{id}/recommend` | 设为主推技能 |
 | GET | `/me/expert/dashboard` | 达人工作台：待接单、进行中、本月收入、评分 |
+
+- `media` 项使用 `{media_type: image|video, url}`。编辑提交 `media` 时替换媒体，省略时沿用现有媒体。
+- 本地开发可用技能所属账号调用 `POST /dev/skills/{id}/review`，提交 `{decision: pass|block, reason?}` 模拟审核。拒绝时填写原因。
 
 ### 4.2 钱包与提现
 
