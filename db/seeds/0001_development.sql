@@ -37,3 +37,6 @@ INSERT INTO app_configs (key, value, description) VALUES
   ('feature_flags', '{"contact_unlock":false,"discover":false}', '功能开关'),
   ('contact_unlock_notice', '"请优先使用站内聊天与下单。站外交易不受平台担保，也可能难以核实交易过程。"', '联系方式解锁风险提示')
 ON CONFLICT (key) DO NOTHING;
+
+UPDATE app_configs SET value = jsonb_set(value, '{contact_unlock}', 'true')
+WHERE key = 'feature_flags' AND jsonb_typeof(value) = 'object';

@@ -3,6 +3,7 @@ import { Injectable } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { sql, type Selectable, type Transaction } from 'kysely';
 import { ACCESS_SECONDS } from '../../common/auth';
+import { awardGradeTask } from '../../common/grade-tasks';
 import { Database } from '../../common/database';
 import type { DB, Users } from '../../common/database.generated';
 import {
@@ -170,22 +171,25 @@ export class AccountService {
       throw new ApiError(46002, '头像审核未通过');
     }
 
-    const user = await this.db
-      .updateTable('users')
-      .set({
-        nickname,
-        gender: body.gender,
-        avatar_url: body.avatar_url ?? null,
-        birthday: body.birthday ?? null,
-        profile_initialized_at: new Date(),
-        updated_at: new Date(),
-      })
-      .where('id', '=', actor.sub)
-      .where('status', '=', 'active')
-      .where('profile_initialized_at', 'is', null)
-      .returning('id')
-      .executeTakeFirst();
-    if (!user) throw new ApiError(40901, '资料已初始化或当前状态无法修改');
+    await this.db.transaction().execute(async (tx) => {
+      const user = await tx
+        .updateTable('users')
+        .set({
+          nickname,
+          gender: body.gender,
+          avatar_url: body.avatar_url ?? null,
+          birthday: body.birthday ?? null,
+          profile_initialized_at: new Date(),
+          updated_at: new Date(),
+        })
+        .where('id', '=', actor.sub)
+        .where('status', '=', 'active')
+        .where('profile_initialized_at', 'is', null)
+        .returning('id')
+        .executeTakeFirst();
+      if (!user) throw new ApiError(40901, '资料已初始化或当前状态无法修改');
+      await awardGradeTask(tx, actor.sub, 'complete_profile', 'profile');
+    });
     return this.me(actor);
   }
 

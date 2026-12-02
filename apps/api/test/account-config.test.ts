@@ -85,6 +85,7 @@ describe('M1 Account and Config', () => {
           await tx.deleteFrom('account_deletions').where('user_id', 'in', userIds).execute();
           await tx.deleteFrom('refresh_tokens').where('user_id', 'in', userIds).execute();
           await tx.deleteFrom('user_oauth').where('user_id', 'in', userIds).execute();
+          await tx.deleteFrom('user_task_records').where('user_id', 'in', userIds).execute();
           await tx.deleteFrom('user_grades').where('user_id', 'in', userIds).execute();
           await tx.deleteFrom('user_settings').where('user_id', 'in', userIds).execute();
           await tx.deleteFrom('wallets').where('user_id', 'in', userIds).execute();

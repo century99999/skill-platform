@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
 import { sql, type Kysely, type Transaction } from 'kysely';
+import { couponDiscount } from '../../../common/coupons';
 import { Database } from '../../../common/database';
 import type { DB } from '../../../common/database.generated';
 import { ApiError } from '../../../common/http';
@@ -209,11 +210,7 @@ export class CheckoutService {
     ) {
       throw new ApiError(40001, '优惠券不适用于本订单');
     }
-    const value = BigInt(coupon.value);
-    if (value < 0n || (coupon.coupon_type === 'percent' && value > 10000n))
-      throw new Error('Invalid coupon monetary value');
-    const discount = coupon.coupon_type === 'fixed' ? value : (amount * value) / 10000n;
-    return discount > amount ? amount : discount;
+    return couponDiscount(amount, coupon.coupon_type, BigInt(coupon.value));
   }
 
   private validId(id: string) {

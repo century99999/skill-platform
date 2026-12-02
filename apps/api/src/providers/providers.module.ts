@@ -6,6 +6,7 @@ import { ContentAudit } from './content-audit.provider';
 import { MapDistance } from './map.provider';
 import { PaymentGateway } from './payment.provider';
 import { PushNotifications } from './push.provider';
+import { SocialProviders } from './social.providers';
 import { Storage } from './storage.provider';
 
 @Module({
@@ -17,6 +18,7 @@ import { Storage } from './storage.provider';
     MapDistance,
     PaymentGateway,
     PushNotifications,
+    SocialProviders,
     Storage,
   ],
   exports: [
@@ -27,6 +29,7 @@ import { Storage } from './storage.provider';
     MapDistance,
     PaymentGateway,
     PushNotifications,
+    SocialProviders,
     Storage,
   ],
 })

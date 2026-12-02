@@ -6,12 +6,14 @@ import {
 } from '@nestjs/common';
 import { Queue, Worker } from 'bullmq';
 import { DemandService } from '../modules/home/demands/demand.service';
+import { BenefitsService } from '../modules/mine/benefits/benefits.service';
 import { OrdersService } from '../modules/home/orders/orders.service';
 import { jobConnection, jobPrefix } from './job-connection';
 
 const queueName = 'order-maintenance';
 const timeoutJob = 'order-timeouts';
 const confirmJob = 'order-auto-confirm';
+const couponsJob = 'expired-coupons';
 
 @Injectable()
 export class OrderJobs implements OnApplicationBootstrap, BeforeApplicationShutdown {
@@ -22,6 +24,7 @@ export class OrderJobs implements OnApplicationBootstrap, BeforeApplicationShutd
   constructor(
     private readonly orders: OrdersService,
     private readonly demands: DemandService,
+    private readonly benefits: BenefitsService,
   ) {}
 
   async onApplicationBootstrap() {
@@ -48,12 +51,18 @@ export class OrderJobs implements OnApplicationBootstrap, BeforeApplicationShutd
       { every: 600000 },
       { name: confirmJob, opts: options },
     );
+    await this.queue.upsertJobScheduler(
+      couponsJob,
+      { pattern: '15 3 * * *', tz: 'Asia/Shanghai' },
+      { name: couponsJob, opts: options },
+    );
     this.worker = new Worker(
       queueName,
       async ({ name }) => {
         if (name === timeoutJob) {
           await Promise.all([this.demands.sweep(), this.orders.sweepTimeouts()]);
         } else if (name === confirmJob) await this.orders.autoConfirm();
+        else if (name === couponsJob) await this.benefits.expireCoupons();
       },
       { prefix: jobPrefix, connection: { ...connection, maxRetriesPerRequest: null } },
     );

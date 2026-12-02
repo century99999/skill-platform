@@ -15,6 +15,8 @@ import { AccountJobs } from './jobs/account-jobs';
 import { OrderJobs } from './jobs/order-jobs';
 import { DemandModule } from './modules/home/demands/demand.module';
 import { OrderModule } from './modules/home/orders/order.module';
+import { UserModule } from './modules/user/user.module';
+import { BenefitsModule } from './modules/mine/benefits/benefits.module';
 import { WalletModule } from './modules/mine/wallet/wallet.module';
 
 @ApiTags('Health')
@@ -53,6 +55,8 @@ class HealthController {
     OrderModule,
     DemandModule,
     WalletModule,
+    UserModule,
+    BenefitsModule,
   ],
   providers: [AccountJobs, OrderJobs, { provide: APP_GUARD, useClass: RequestSignatureGuard }],
   controllers: [HealthController],

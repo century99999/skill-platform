@@ -14,6 +14,7 @@ type Purpose =
   | 'withdraw_success'
   | 'withdraw_fail_unfreeze'
   | 'coin_recharge'
+  | 'coin_refund'
   | 'coin_spend_contact'
   | 'coin_spend_props'
   | 'pay_with_balance'
@@ -60,7 +61,10 @@ export class LedgerService {
       return prior.balance_after;
     }
     const balance = BigInt(wallet[account]) + row.change;
-    if (balance < 0n) throw new ApiError(46001, '余额不足');
+    const coinRecovery =
+      row.account === 'coin' && (row.change > 0n || row.purpose === 'coin_refund');
+    if (balance < 0n && !coinRecovery) throw new ApiError(46001, '余额不足');
+    if (balance < -9223372036854775808n) throw new ApiError(40901, '账户金额超过范围');
     if (balance > 9223372036854775807n) throw new ApiError(40901, '账户金额超过范围');
 
     await tx

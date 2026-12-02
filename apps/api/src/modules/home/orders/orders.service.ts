@@ -3,6 +3,7 @@ import { Injectable } from '@nestjs/common';
 import { sql, type Transaction } from 'kysely';
 import { Database } from '../../../common/database';
 import type { DB } from '../../../common/database.generated';
+import { awardGradeTask } from '../../../common/grade-tasks';
 import { ApiError } from '../../../common/http';
 import { IdempotencyService } from '../../../common/idempotency';
 import { basisPoints, centsForResponse } from '../../../common/money';
@@ -503,6 +504,11 @@ export class OrdersService {
     });
     await this.payment.settle(tx, updated, income, fee);
     await this.demands.completeLinked(tx, updated);
+    for (const user of [order.buyer_id, order.expert_id].sort(
+      (a, b) => a.length - b.length || a.localeCompare(b),
+    )) {
+      await awardGradeTask(tx, user, 'first_order', order.id);
+    }
     return presentOrder(updated);
   }
 

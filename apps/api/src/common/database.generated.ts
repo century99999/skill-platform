@@ -98,6 +98,7 @@ export interface ContactUnlocks {
   created_at: Generated<Timestamp>;
   id: Generated<Int8>;
   target_id: Int8;
+  used_vip: Generated<boolean>;
   viewer_id: Int8;
 }
 
@@ -222,9 +223,16 @@ export interface GradeTasks {
   task_key: string;
 }
 
+export interface IapRefundNotices {
+  received_at: Generated<Timestamp>;
+  transaction_id: string;
+}
+
 export interface IapTransactions {
   created_at: Generated<Timestamp>;
+  credited_coins: Generated<Int8>;
   expires_at: Timestamp | null;
+  granted_vip_level: number | null;
   id: Generated<Int8>;
   original_transaction_id: string | null;
   platform: string;
@@ -520,12 +528,14 @@ export interface UserSettings {
   notify_marketing: Generated<boolean>;
   notify_message: Generated<boolean>;
   notify_order: Generated<boolean>;
+  record_profile_visits: Generated<boolean>;
   updated_at: Generated<Timestamp>;
   user_id: Int8;
 }
 
 export interface UserTaskRecords {
   created_at: Generated<Timestamp>;
+  event_key: string | null;
   id: Generated<Int8>;
   score: number;
   task_id: number;
@@ -569,6 +579,17 @@ export interface Videos {
   view_count: Generated<Int8>;
   visibility: Generated<string>;
   vod_file_id: string;
+}
+
+export interface VipPlans {
+  daily_contact_unlocks: number;
+  duration_days: number;
+  id: Generated<number>;
+  is_enabled: Generated<boolean>;
+  name: string;
+  price_cny: Int8;
+  product_id: string;
+  vip_level: number;
 }
 
 export interface WalletLedger {
@@ -629,6 +650,7 @@ export interface DB {
   grade_levels: GradeLevels;
   grade_privileges: GradePrivileges;
   grade_tasks: GradeTasks;
+  iap_refund_notices: IapRefundNotices;
   iap_transactions: IapTransactions;
   identity_verifications: IdentityVerifications;
   order_events: OrderEvents;
@@ -658,6 +680,7 @@ export interface DB {
   video_comments: VideoComments;
   video_likes: VideoLikes;
   videos: Videos;
+  vip_plans: VipPlans;
   wallet_ledger: WalletLedger;
   wallets: Wallets;
   withdrawals: Withdrawals;

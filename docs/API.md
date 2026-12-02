@@ -243,6 +243,9 @@ pending_payment ─支付─▶ paid ─达人接单─▶ accepted ─签到─
 | POST | `/iap/apple/notify` | App Store Server Notifications V2（退款时扣回虚拟币） |
 | GET | `/me/coins/records` | 虚拟币收支记录 |
 
+- 开发环境可将 `signed_transaction` 设为包含 `transaction_id`、`product_id` 和可选 `original_transaction_id` 的 JSON 字符串。普通测试字符串使用默认 60 币商品和字符串摘要作为交易标识。
+- Mock 通知接收 `{signedPayload}`。其字符串内容是含 `notification_type` 和 `transaction_id` 的 JSON。使用 `MOCK_APPLE_WEBHOOK_SECRET` 对原始 HTTP 请求体做 HMAC-SHA-256，十六进制结果放在 `X-Apple-Signature`。退款使用购买时实际到账的虚拟币数量，允许余额暂时为负，偿清前禁止新的解锁。
+
 ### 4.4 优惠券、等级、VIP
 
 | 方法 | 路径 | 说明 |
@@ -286,6 +289,12 @@ pending_payment ─支付─▶ paid ─达人接单─▶ accepted ─签到─
 | GET | `/me/visitors` | 谁看过我 |
 | GET | `/users/{id}/contact` | 联系方式状态：`{is_open, unlocked, unlock_price, my_coin_balance}` |
 | POST | `/users/{id}/contact/unlock` | 解锁联系方式（扣虚拟币，VIP 按特权免费次数）→ 返回微信号 |
+| PUT | `/me/contact` | 达人设置联系方式 `{is_open, wechat?, unlock_price?}` |
+
+- 解锁需传 `Idempotency-Key`。首次解锁依当前价格扣币或使用 VIP 次数。联系方式关闭或发生拉黑后，既有解锁也无法读取。
+- 平台开关为 `feature_flags.contact_unlock`，开发种子开启。风险提示由 `/config` 的 `contact_unlock_notice` 提供。
+- `/me/settings` 支持 `record_profile_visits` 与 `hide_visit_trace`，分别控制是否接收访客记录及自己是否留下记录。
+
 
 **解锁联系方式规则**
 - 只有达人主动开启 `user_contacts.is_open` 才可解锁；达人可随时关闭
@@ -299,6 +308,9 @@ pending_payment ─支付─▶ paid ─达人接单─▶ accepted ─签到─
 |---|---|---|
 | GET | `/im/usersig` | 获取 IM 登录签名 |
 | POST | `/im/callback` | IM 回调：消息内容安全审核、拉黑关系拦截、陌生人消息开关 |
+
+Mock 回调接收 `{from_id,to_id,text}`，用 `MOCK_IM_WEBHOOK_SECRET` 对原始请求体计算 HMAC-SHA-256，十六进制值放在 `X-IM-Signature`。关闭陌生消息时，收件人须已关注发件人。
+
 
 ---
 

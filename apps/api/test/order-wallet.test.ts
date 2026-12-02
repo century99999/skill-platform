@@ -124,6 +124,7 @@ describe('M4 Orders, Payments and Wallet', () => {
         await tx.deleteFrom('user_locations').where('user_id', 'in', userIds).execute();
         await tx.deleteFrom('identity_verifications').where('user_id', 'in', userIds).execute();
         await tx.deleteFrom('refresh_tokens').where('user_id', 'in', userIds).execute();
+        await tx.deleteFrom('user_task_records').where('user_id', 'in', userIds).execute();
         await tx.deleteFrom('user_grades').where('user_id', 'in', userIds).execute();
         await tx.deleteFrom('user_settings').where('user_id', 'in', userIds).execute();
         await tx.deleteFrom('wallets').where('user_id', 'in', userIds).execute();
