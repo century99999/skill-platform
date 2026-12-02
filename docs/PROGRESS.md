@@ -65,3 +65,10 @@
 - Android 原生验收待完成。当前机器未发现 Android SDK 或 AVD。两端共用的页面验收脚本及运行方式见 [移动端说明](../apps/mobile/README.md)。
 - 会话持久化已实现。登录及刷新后只持久化刷新令牌，iOS 使用 Keychain，Android 使用 Keystore 密钥加密。冷启动自动刷新并保存新令牌，失败后清除本地会话并打开登录页。退出时清理本地并请求服务端吊销，服务端请求失败也会清理本地。
 - Flutter 静态分析和 10 项测试通过，覆盖首次启动、恢复与轮换、刷新失败、退出调用与清理、过期访问令牌和退出时的并发刷新。iPhone 18 Pro 模拟器已验证真实 Keychain 写入、重新初始化会话后自动恢复，以及退出清除与服务端吊销。Android 原生存取待模拟器验证。
+
+## M10.1 · 持续集成
+
+- 已建立 GitHub Actions 的 push 和 PR 工作流。后端覆盖 Node 22 与 24，管理后台进行 Vite 生产构建，移动端使用 Flutter 3.50.1 静态分析和测试。
+- 在隔离的 PostGIS、Redis 和 MinIO 上完成空库迁移及种子初始化。Node 22.15.1 和 Node 24.22.3 各通过 83 项后端测试。临时失败测试验证 `pnpm test` 返回非零状态，验证后已删除。
+- `actionlint`、ESLint、Prettier、管理后台构建、Flutter 静态分析和 9 项常规测试通过。默认工作流中的 Flutter 本地 Mock API 测试按需启用。生产依赖审计未报告漏洞。
+- 当前仓库无 GitHub 远端，GitHub 托管运行和 PR 状态检查待连接远端后验证。

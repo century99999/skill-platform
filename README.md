@@ -4,7 +4,7 @@
 
 ## 本地启动
 
-准备 Node.js 22.12 或更新的 22.x 版本、pnpm 10.34.5 和正在运行的 Docker Desktop。首次运行时在仓库根目录执行这一条命令：
+准备 Node.js 22.12 至 24.x、pnpm 10.34.5 和正在运行的 Docker Desktop。首次运行时在仓库根目录执行这一条命令：
 
 ```sh
 (test -f .env || cp .env.example .env) && docker compose up -d && pnpm i && pnpm db:migrate && pnpm db:seed && pnpm dev
@@ -13,7 +13,7 @@
 - 健康检查 <http://127.0.0.1:3000/health>
 - OpenAPI 文档 <http://127.0.0.1:3000/api/docs>
 - MinIO 控制台 <http://127.0.0.1:59001>
-- 运行检查 `pnpm lint && pnpm test`
+- 运行检查 `pnpm lint && pnpm format:check && pnpm test`
 - 新增迁移后执行 `pnpm db:migrate && pnpm db:types`，提交生成的 Kysely 类型。
 
 种子账号使用仅限本地开发的合成号码：
