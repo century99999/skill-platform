@@ -11,19 +11,22 @@
     "db:types": "kysely-codegen --dialect postgres --env-file ../../.env --include-pattern 'public.*' --exclude-pattern 'public.{geography_columns,geometry_columns,spatial_ref_sys}' --out-file src/common/database.generated.ts"
   },
   "dependencies": {
+    "@aws-sdk/client-s3": "^3.1183.0",
+    "@aws-sdk/client-sts": "^3.1183.0",
     "@nestjs/common": "^11.1.9",
     "@nestjs/core": "^11.1.9",
     "@nestjs/jwt": "^11.0.2",
     "@nestjs/platform-express": "^11.1.9",
     "@nestjs/swagger": "^11.2.3",
+    "bullmq": "^5.81.6",
     "class-transformer": "^0.5.1",
     "class-validator": "^0.14.3",
     "dotenv": "^17.2.3",
+    "ioredis": "^5.8.2",
     "kysely": "^0.28.8",
     "pg": "^8.16.3",
     "reflect-metadata": "^0.2.2",
-    "rxjs": "^7.8.2",
-    "ioredis": "^5.8.2"
+    "rxjs": "^7.8.2"
   },
   "devDependencies": {
     "@nestjs/cli": "^11.0.14",

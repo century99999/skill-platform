@@ -3,6 +3,7 @@ import {
   createDecipheriv,
   createHmac,
   randomBytes,
+  scrypt,
   scryptSync,
   timingSafeEqual,
 } from 'node:crypto';
@@ -51,10 +52,26 @@ export function hashPassword(value: string): string {
   return ['scrypt', salt.toString('hex'), hash.toString('hex')].join(':');
 }
 
-export function verifyPassword(value: string, record: string): boolean {
+export async function derivePassword(value: string): Promise<string> {
+  const salt = randomBytes(16);
+  const hash = await deriveKey(value, salt);
+  return ['scrypt', salt.toString('hex'), hash.toString('hex')].join(':');
+}
+
+export async function checkPassword(value: string, record: string): Promise<boolean> {
   const [type, salt, hash] = record.split(':');
   if (type !== 'scrypt' || !/^[0-9a-f]{32}$/.test(salt) || !/^[0-9a-f]{128}$/.test(hash)) {
     return false;
   }
-  return timingSafeEqual(scryptSync(value, Buffer.from(salt, 'hex'), 64), Buffer.from(hash, 'hex'));
+  const candidate = await deriveKey(value, Buffer.from(salt, 'hex'));
+  return timingSafeEqual(candidate, Buffer.from(hash, 'hex'));
+}
+
+function deriveKey(value: string, salt: Buffer): Promise<Buffer> {
+  return new Promise((resolve, reject) => {
+    scrypt(value, salt, 64, (error, hash) => {
+      if (error) reject(error);
+      else resolve(hash);
+    });
+  });
 }

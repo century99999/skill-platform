@@ -1,5 +1,12 @@
-import { CanActivate, ExecutionContext, Injectable, Module } from '@nestjs/common';
+import {
+  CanActivate,
+  createParamDecorator,
+  ExecutionContext,
+  Injectable,
+  Module,
+} from '@nestjs/common';
 import { JwtModule, JwtService } from '@nestjs/jwt';
+import { Database } from './database';
 import { jwtAccessSecret } from './env';
 import { Actor, ApiError, ApiRequest } from './http';
 
@@ -9,7 +16,10 @@ export const ACCESS_SECONDS = 2 * 60 * 60;
 
 @Injectable()
 export class JwtAuthGuard implements CanActivate {
-  constructor(private readonly jwt: JwtService) {}
+  constructor(
+    private readonly jwt: JwtService,
+    private readonly database: Database,
+  ) {}
 
   async canActivate(context: ExecutionContext) {
     const req = context.switchToHttp().getRequest<ApiRequest>();
@@ -24,14 +34,42 @@ export class JwtAuthGuard implements CanActivate {
       throw new ApiError(40101, '登录凭证无效或已过期');
     }
     if (
-      !/^[1-9][0-9]*$/.test(actor.sub) ||
+      typeof actor.sub !== 'string' ||
+      !/^[1-9][0-9]{0,18}$/.test(actor.sub) ||
       actor.role !== 'user' ||
-      !/^[1-9][0-9]*$/.test(actor.sid)
+      typeof actor.sid !== 'string' ||
+      !/^[1-9][0-9]{0,18}$/.test(actor.sid)
     ) {
       throw new ApiError(40101, '登录凭证无效');
     }
+    const session = await this.database
+      .selectFrom('refresh_tokens')
+      .innerJoin('users', 'users.id', 'refresh_tokens.user_id')
+      .select('refresh_tokens.id')
+      .where('refresh_tokens.id', '=', actor.sid)
+      .where('refresh_tokens.user_id', '=', actor.sub)
+      .where('refresh_tokens.revoked_at', 'is', null)
+      .where('refresh_tokens.expires_at', '>', new Date())
+      .where('users.role', '=', 'user')
+      .where('users.status', 'in', ['active', 'deleting'])
+      .executeTakeFirst();
+    if (!session) throw new ApiError(40101, '登录会话已结束');
     req.actor = actor;
     return true;
+  }
+}
+
+export const CurrentActor = createParamDecorator(
+  (_data: unknown, context: ExecutionContext) =>
+    context.switchToHttp().getRequest<ApiRequest>().actor,
+);
+
+@Injectable()
+export class OptionalJwtGuard extends JwtAuthGuard {
+  async canActivate(context: ExecutionContext) {
+    const request = context.switchToHttp().getRequest<ApiRequest>();
+    if (!request.headers.authorization) return true;
+    return super.canActivate(context);
   }
 }
 
@@ -44,7 +82,7 @@ export class JwtAuthGuard implements CanActivate {
       }),
     }),
   ],
-  providers: [JwtAuthGuard],
-  exports: [JwtAuthGuard, JwtModule],
+  providers: [JwtAuthGuard, OptionalJwtGuard],
+  exports: [JwtAuthGuard, OptionalJwtGuard, JwtModule],
 })
 export class AuthModule {}

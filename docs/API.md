@@ -43,6 +43,8 @@
 
 ---
 
+启用应用签名时，使用 `X-Timestamp`（Unix 秒）、`X-Nonce` 和 `X-Sign`。待签名字符串依次连接 HTTP 方法、原始路径和查询串、时间戳、随机数以及原始请求体的 SHA-256 十六进制，分隔符为换行。签名为 HMAC-SHA-256 十六进制。签名模式下时间误差最多 5 分钟，同一个 nonce 只接受一次。本地开发默认关闭应用签名。
+
 ## 1. AccountService · 账号
 
 | 方法 | 路径 | 说明 | 鉴权 |
@@ -62,8 +64,15 @@
 | POST | `/account/deletion` | 申请注销 `{reason, code}` → 返回冷静期结束时间 | 是 |
 | DELETE | `/account/deletion` | 撤销注销申请 | 是 |
 
+**本地开发与登录约定**
+
+- 开发验证码为 `123456`。支持 `login` 或 `register` 场景的验证码登录。密码变更和重置使用 `reset`，换绑手机号的两端使用 `change_phone`，注销申请使用 `delete`。验证码有效 5 分钟且只能消费一次。
+- 第三方登录未绑定手机号时返回 `{need_bind_phone, bind_token, expires_in}`。使用同一个登录接口提交 `{bind_token, phone, sms_code}` 完成绑定。绑定凭证有效 5 分钟。
+- 刷新会轮换令牌并结束旧会话。`POST /auth/logout` 根据当前 access token 的会话吊销相应的 refresh token。
+- `GET /account/me` 返回脱敏手机号、账号状态和等级概要。冷静期内可登录查询和撤销注销。
+
 **规则**
-- 验证码：同一手机号 60 秒 1 次、每天 10 次；同一 IP 每小时上限
+- 验证码：同一手机号 60 秒 1 次、每天 10 次，同一 IP 每小时 30 次
 - 注销前置检查：无进行中订单、无纠纷、余额已提现（或明确放弃），否则拒绝并说明原因
 
 ---
@@ -301,6 +310,11 @@ pending_payment ─支付─▶ paid ─达人接单─▶ accepted ─签到─
 | GET | `/app/version` | 检查更新 `?platform=&build=` |
 | POST | `/feedbacks` | 意见反馈 |
 | GET | `/agreements/{type}` | 用户协议 / 隐私政策 / 达人服务协议 / 虚拟币规则 |
+
+**本地上传与配置约定**
+
+- 获取上传凭证和提交审核需要登录。MinIO 凭证有效 15 分钟，只能写入返回的 `prefix`。审核参数 `url` 使用 `{endpoint}/{bucket}/{object_key}`，限本人目录下已存在的 JPEG、PNG、WebP 或 GIF，最大 10 MiB。反馈可匿名提交。
+- Banner 默认读取首页全国位。提供 `city_code` 时同时返回全国位和该城市有效运营位。协议入口返回 `{type,title,url,available}`，类型为 `user`、`privacy`、`expert`、`coin`。种子协议链接待运营配置。
 
 ---
 

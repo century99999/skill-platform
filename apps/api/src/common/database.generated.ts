@@ -482,6 +482,7 @@ export interface Users {
   password_hash: string | null;
   phone_enc: string;
   phone_hash: string;
+  profile_initialized_at: Timestamp | null;
   role: Generated<string>;
   status: Generated<string>;
   updated_at: Generated<Timestamp>;

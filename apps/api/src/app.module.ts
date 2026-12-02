@@ -1,9 +1,14 @@
 import { Controller, Get, Module, ServiceUnavailableException } from '@nestjs/common';
 import { ApiOkResponse, ApiServiceUnavailableResponse, ApiTags } from '@nestjs/swagger';
 import { sql } from 'kysely';
+import { APP_GUARD } from '@nestjs/core';
 import { AuthModule } from './common/auth';
 import { Database, DatabaseModule } from './common/database';
 import { RedisConnection, RedisModule } from './common/redis';
+import { RequestSignatureGuard } from './common/request-security';
+import { AccountModule } from './modules/account/account.module';
+import { ConfigModule } from './modules/config/config.module';
+import { AccountJobs } from './jobs/account-jobs';
 
 @ApiTags('Health')
 @Controller('health')
@@ -29,7 +34,8 @@ class HealthController {
 }
 
 @Module({
-  imports: [DatabaseModule, RedisModule, AuthModule],
+  imports: [DatabaseModule, RedisModule, AuthModule, AccountModule, ConfigModule],
+  providers: [AccountJobs, { provide: APP_GUARD, useClass: RequestSignatureGuard }],
   controllers: [HealthController],
 })
 export class AppModule {}

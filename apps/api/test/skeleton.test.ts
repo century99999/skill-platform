@@ -64,14 +64,33 @@ describe('M0 API skeleton', () => {
   it('accepts a signed app token and rejects unrecognized and missing credentials', async () => {
     const jwt = app.get(JwtService);
     const guard = app.get(JwtAuthGuard);
-    const payload = { sub: '123', sid: '456', role: 'user' };
-    const token = await jwt.signAsync(payload);
-    const req = { headers: { authorization: `Bearer ${token}` }, actor: undefined };
-    await expect(guard.canActivate(new ExecutionContextHost([req]))).resolves.toBe(true);
-    expect(req.actor).toMatchObject(payload);
-    for (const authorization of ['Bearer invalid', undefined]) {
-      const context = new ExecutionContextHost([{ headers: { authorization } }]);
-      await expect(guard.canActivate(context)).rejects.toMatchObject({ code: 40101 });
+    const db = app.get(Database);
+    const user = await db
+      .selectFrom('users')
+      .select('id')
+      .where('nickname', '=', '开发测试用户')
+      .executeTakeFirstOrThrow();
+    const session = await db
+      .insertInto('refresh_tokens')
+      .values({
+        user_id: user.id,
+        token_hash: crypto.randomUUID(),
+        expires_at: new Date(Date.now() + 60000),
+      })
+      .returning('id')
+      .executeTakeFirstOrThrow();
+    try {
+      const payload = { sub: user.id, sid: session.id, role: 'user' };
+      const token = await jwt.signAsync(payload);
+      const req = { headers: { authorization: `Bearer ${token}` }, actor: undefined };
+      await expect(guard.canActivate(new ExecutionContextHost([req]))).resolves.toBe(true);
+      expect(req.actor).toMatchObject(payload);
+      for (const authorization of ['Bearer invalid', undefined]) {
+        const context = new ExecutionContextHost([{ headers: { authorization } }]);
+        await expect(guard.canActivate(context)).rejects.toMatchObject({ code: 40101 });
+      }
+    } finally {
+      await db.deleteFrom('refresh_tokens').where('id', '=', session.id).execute();
     }
   });
 
