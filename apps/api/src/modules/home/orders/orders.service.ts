@@ -131,7 +131,16 @@ export class OrdersService {
     const [events, review, dispute] = await Promise.all([
       this.db
         .selectFrom('order_events')
-        .select(['id', 'from_status', 'to_status', 'actor_id', 'note', 'created_at'])
+        .select([
+          'id',
+          'from_status',
+          'to_status',
+          'actor_id',
+          'note',
+          'event_kind',
+          'refund_amount',
+          'created_at',
+        ])
         .where('order_id', '=', id)
         .orderBy('id')
         .execute(),
@@ -487,14 +496,41 @@ export class OrdersService {
     );
   }
 
-  private async complete(tx: Transaction<DB>, order: Order, actor?: string) {
+  async complete(
+    tx: Transaction<DB>,
+    order: Order,
+    actor?: string,
+    arbitration?: {
+      kind: 'arbitration_release' | 'arbitration_partial';
+      refund: bigint;
+      reason: string;
+    },
+  ) {
     const total = BigInt(order.total_amount);
-    const fee = (total * basisPoints(order.platform_fee_rate)) / 10000n;
-    const income = total - fee;
+    const refund = arbitration?.refund ?? 0n;
+    if (
+      refund < 0n ||
+      refund > total ||
+      (arbitration?.kind === 'arbitration_partial' && (refund === 0n || refund === total))
+    ) {
+      throw new ApiError(40001, '部分退款金额必须大于零且小于实付');
+    }
+    if (arbitration && refund > 0n)
+      await this.payment.refund(tx, order, refund, arbitration.reason);
+    const remaining = total - refund;
+    const fee = (remaining * basisPoints(order.platform_fee_rate)) / 10000n;
+    const income = remaining - fee;
     const now = new Date();
     const updated = await this.states.transition(tx, order, 'completed', {
       actorId: actor,
-      note: actor ? undefined : '超时自动确认',
+      note: arbitration
+        ? refund
+          ? '后台仲裁部分退款'
+          : '后台仲裁放款'
+        : actor
+          ? undefined
+          : '超时自动确认',
+      event: arbitration ? { kind: arbitration.kind, refund } : undefined,
       patch: {
         confirmed_at: now,
         settled_at: now,

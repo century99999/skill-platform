@@ -91,6 +91,72 @@ export class LedgerService {
     return balance.toString();
   }
 
+  async postPlatformIncome(tx: Transaction<DB>, orderId: string, amount: bigint) {
+    if (amount < 0n || amount > 9223372036854775807n) throw new ApiError(40901, '平台收入金额无效');
+    if (amount === 0n) return;
+    const inserted = await tx
+      .insertInto('platform_income_ledger')
+      .values({ order_id: orderId, amount: amount.toString() })
+      .onConflict((c) => c.column('order_id').doNothing())
+      .returning('order_id')
+      .executeTakeFirst();
+    if (inserted) return;
+    const prior = await tx
+      .selectFrom('platform_income_ledger')
+      .select('amount')
+      .where('order_id', '=', orderId)
+      .executeTakeFirstOrThrow();
+    if (BigInt(prior.amount) !== amount) throw new ApiError(40901, '该订单平台收入已入账');
+  }
+
+  async reconcileOrders(orderId?: string, limit?: number, issuesOnly = false) {
+    const filter = orderId ? sql`where o.id = ${orderId}` : sql``;
+    const result = await sql<{
+      order_id: string;
+      order_no: string;
+      status: string;
+      paid: string;
+      expert: string;
+      platform: string;
+      refunded: string;
+      held: string;
+      consistent: boolean;
+    }>`
+      with balances as (
+        select o.id as order_id, o.order_no, o.status, o.total_amount, o.platform_fee,
+               coalesce(p.amount, 0) as paid, o.expert_income as expert, coalesce(e.amount, 0) as platform,
+               coalesce(r.amount, 0) as refunded,
+               case when o.status not in ('completed','refunded','cancelled') then coalesce(p.amount, 0)
+                    else 0 end as held,
+               p.id is not null as captured, p.channel, earnings.change as expert_credit,
+               earnings.user_id as credit_user, o.expert_id
+        from orders o
+        left join payments p on p.biz_type = case when o.source = 'demand' then 'demand' else 'order' end
+          and p.biz_id = case when o.source = 'demand' then o.demand_id else o.id end and p.status = 'succeeded'
+        left join platform_income_ledger e on e.order_id = o.id
+        left join wallet_ledger earnings on earnings.biz_id = o.id and earnings.biz_type = 'order'
+          and earnings.purpose = 'order_income' and earnings.account = 'balance'
+        left join lateral (
+          select sum(amount) as amount from refunds where payment_id = p.id and status = 'succeeded'
+        ) r on true
+        ${filter}
+      ), checked as (
+        select *, (
+          paid = expert + platform + refunded + held
+          and platform = platform_fee
+          and (expert_credit is null or credit_user = expert_id)
+          and (channel is distinct from 'balance' and expert_credit is null or coalesce(expert_credit, 0) = expert)
+          and case when status in ('pending_payment', 'cancelled') then not captured
+                   else captured and paid = total_amount end
+        ) as consistent from balances
+      )
+      select order_id::text, order_no, status, paid::text, expert::text, platform::text, refunded::text, held::text, consistent
+      from checked ${issuesOnly ? sql`where not consistent` : sql``}
+      order by checked.order_id desc ${limit === undefined ? sql`` : sql`limit ${limit}`}
+    `.execute(this.database);
+    return result.rows;
+  }
+
   async reconcile() {
     const discrepancy = await sql<{ user_id: string }>`
       select w.user_id from wallets w
@@ -103,7 +169,8 @@ export class LedgerService {
       where w.balance != coalesce(l.balance, 0) or w.frozen != coalesce(l.frozen, 0)
          or w.coin_balance != coalesce(l.coin, 0)
     `.execute(this.database);
-    return discrepancy.rows;
+    const orders = await this.reconcileOrders(undefined, undefined, true);
+    return [...discrepancy.rows, ...orders];
   }
 }
 

@@ -113,6 +113,7 @@ describe('M4 Orders, Payments and Wallet', () => {
         await tx.deleteFrom('user_coupons').where('user_id', 'in', userIds).execute();
         if (couponTemplates.length)
           await tx.deleteFrom('coupon_templates').where('id', 'in', couponTemplates).execute();
+        await tx.deleteFrom('platform_income_ledger').where('order_id', 'in', orders).execute();
         await tx.deleteFrom('orders').where('buyer_id', 'in', userIds).execute();
         await tx.deleteFrom('skills').where('user_id', 'in', userIds).execute();
         await tx.deleteFrom('withdrawals').where('user_id', 'in', userIds).execute();

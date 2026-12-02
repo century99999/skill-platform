@@ -92,6 +92,7 @@ describe('M5 demands, prepayment and privacy', () => {
           await tx.deleteFrom('refunds').where('payment_id', 'in', payments).execute();
           await tx.deleteFrom('payments').where('user_id', 'in', users).execute();
           await tx.deleteFrom('order_events').where('order_id', 'in', orders).execute();
+          await tx.deleteFrom('platform_income_ledger').where('order_id', 'in', orders).execute();
           await tx.deleteFrom('orders').where('buyer_id', 'in', users).execute();
           await tx.deleteFrom('demand_applications').where('demand_id', 'in', demands).execute();
           await tx.deleteFrom('demand_likes').where('demand_id', 'in', demands).execute();

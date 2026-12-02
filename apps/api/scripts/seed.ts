@@ -7,7 +7,38 @@ import { encryptField, hashField, hashPassword } from '../src/common/field-crypt
 const accounts = [
   { phone: '19900000001', nickname: '开发测试用户', role: 'user', expert: false },
   { phone: '19900000002', nickname: '开发测试达人', role: 'user', expert: true },
-  { phone: '19900000003', nickname: '开发测试管理员', role: 'admin', expert: false },
+  {
+    phone: '19900000003',
+    nickname: '开发测试管理员',
+    role: 'admin',
+    expert: false,
+    username: 'admin',
+    adminRole: 'super_admin',
+  },
+  {
+    phone: '19900000004',
+    nickname: '开发测试审核员',
+    role: 'admin',
+    expert: false,
+    username: 'reviewer',
+    adminRole: 'reviewer',
+  },
+  {
+    phone: '19900000005',
+    nickname: '开发测试财务',
+    role: 'admin',
+    expert: false,
+    username: 'finance',
+    adminRole: 'finance',
+  },
+  {
+    phone: '19900000006',
+    nickname: '开发测试客服',
+    role: 'admin',
+    expert: false,
+    username: 'support',
+    adminRole: 'support',
+  },
 ] as const;
 
 async function seed() {
@@ -38,12 +69,20 @@ async function seed() {
         [
           encryptField(account.phone),
           phoneHash,
-          hashPassword('LocalDemoOnly123!'),
+          account.role === 'user' ? hashPassword('LocalDemoOnly123!') : null,
           account.nickname,
           account.role,
           account.expert,
         ],
       );
+      if ('username' in account) {
+        await client.query(
+          `insert into admin_accounts (user_id, username, password_hash, role)
+           select id, $2, $3, $4 from users where phone_hash = $1 and role = 'admin'
+           on conflict do nothing`,
+          [phoneHash, account.username, hashPassword('LocalDemoOnly123!'), account.adminRole],
+        );
+      }
       const id = inserted.rows[0]?.id;
       if (!id) continue;
 

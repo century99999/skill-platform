@@ -1,6 +1,6 @@
 # 技能服务平台
 
-线下技能服务交易平台。后端位于 `apps/api`，管理后台和 Flutter 项目按开发里程碑加入。
+线下技能服务交易平台。后端位于 `apps/api`，运营管理后台位于 `apps/admin`。
 
 ## 本地启动
 
@@ -22,8 +22,9 @@
 | -------- | ----------- |
 | 普通用户 | 19900000001 |
 | 实名达人 | 19900000002 |
-| 管理员   | 19900000003 |
 
-三个账号的开发密码均为 `LocalDemoOnly123!`。登录接口按里程碑开放。开发配置只用于本机，部署时独立配置密钥及服务凭证。
+应用种子账号的开发密码均为 `LocalDemoOnly123!`。
+
+在 API 启动后执行 `pnpm --filter @skill-platform/admin dev`，打开 <http://127.0.0.1:5173/>。管理后台的种子登录名为 `admin`、`reviewer`、`finance`、`support`，开发密码均为 `LocalDemoOnly123!`。种子和开发配置仅用于本机，部署时独立配置账号、密钥和可信网关。
 
 提交遵循 Conventional Commits。见 [接口设计](docs/API.md)、[开发决策](docs/DECISIONS.md)和[开发进度](docs/PROGRESS.md)。

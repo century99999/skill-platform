@@ -148,65 +148,74 @@ export class SkillService {
     body: ReviewSkillDto,
     reviewer: { ownerId?: string; auditorId?: string },
   ) {
+    return this.db.transaction().execute((tx) => this.reviewIn(tx, id, body, reviewer));
+  }
+
+  async reviewIn(
+    tx: Transaction<DB>,
+    id: string,
+    body: ReviewSkillDto,
+    reviewer: { ownerId?: string; auditorId?: string; auditId?: string },
+  ) {
     const reason = body.reason?.trim();
     if (body.decision === 'block' && !reason) throw new ApiError(40001, '请填写拒绝原因');
-    return this.db.transaction().execute(async (tx) => {
-      const owner = await tx
-        .selectFrom('skills')
-        .select('user_id')
-        .where('id', '=', id)
-        .executeTakeFirst();
-      if (!owner || (reviewer.ownerId && reviewer.ownerId !== owner.user_id)) {
-        throw new ApiError(40302, '无权审核该技能');
-      }
-      await this.lockOwner(tx, owner.user_id);
-      const previous = await this.skillForOwner(tx, id, owner.user_id);
-      if (previous.status !== 'reviewing') throw new ApiError(40901, '技能审核状态已变化');
 
-      const passed = body.decision === 'pass';
-      if (passed)
-        await this.requireEligible(tx, owner.user_id, previous.category_id, previous.service_modes);
-      const pending = await tx
-        .selectFrom('content_audits')
-        .select('id')
-        .where('biz_type', '=', 'skill')
-        .where('biz_id', '=', id)
-        .where('manual_result', 'is', null)
-        .where('superseded_at', 'is', null)
-        .orderBy('id', 'desc')
-        .executeTakeFirst();
-      if (!pending) throw new ApiError(40901, '没有待审核的技能版本');
+    const owner = await tx
+      .selectFrom('skills')
+      .select('user_id')
+      .where('id', '=', id)
+      .executeTakeFirst();
+    if (!owner || (reviewer.ownerId && reviewer.ownerId !== owner.user_id)) {
+      throw new ApiError(40302, '无权审核该技能');
+    }
+    await this.lockOwner(tx, owner.user_id);
+    const previous = await this.skillForOwner(tx, id, owner.user_id);
+    if (previous.status !== 'reviewing') throw new ApiError(40901, '技能审核状态已变化');
 
-      const now = new Date();
+    const passed = body.decision === 'pass';
+    if (passed)
+      await this.requireEligible(tx, owner.user_id, previous.category_id, previous.service_modes);
+    const pending = await tx
+      .selectFrom('content_audits')
+      .select('id')
+      .where('biz_type', '=', 'skill')
+      .where('biz_id', '=', id)
+      .where('manual_result', 'is', null)
+      .where('superseded_at', 'is', null)
+      .orderBy('id', 'desc')
+      .executeTakeFirst();
+    if (!pending || (reviewer.auditId && pending.id !== reviewer.auditId))
+      throw new ApiError(40901, '没有待审核的技能版本');
+
+    const now = new Date();
+    await tx
+      .updateTable('content_audits')
+      .set({
+        manual_result: body.decision,
+        auditor_id: reviewer.auditorId ?? null,
+        audited_at: now,
+      })
+      .where('id', '=', pending.id)
+      .execute();
+    const saved = await tx
+      .updateTable('skills')
+      .set({
+        status: passed ? 'online' : 'rejected',
+        reject_reason: passed ? null : reason,
+        updated_at: now,
+      })
+      .where('id', '=', id)
+      .where('status', '=', 'reviewing')
+      .returningAll()
+      .executeTakeFirstOrThrow();
+    if (passed) {
       await tx
-        .updateTable('content_audits')
-        .set({
-          manual_result: body.decision,
-          auditor_id: reviewer.auditorId ?? null,
-          audited_at: now,
-        })
-        .where('id', '=', pending.id)
+        .updateTable('users')
+        .set({ is_expert: true, updated_at: now })
+        .where('id', '=', owner.user_id)
         .execute();
-      const saved = await tx
-        .updateTable('skills')
-        .set({
-          status: passed ? 'online' : 'rejected',
-          reject_reason: passed ? null : reason,
-          updated_at: now,
-        })
-        .where('id', '=', id)
-        .where('status', '=', 'reviewing')
-        .returningAll()
-        .executeTakeFirstOrThrow();
-      if (passed) {
-        await tx
-          .updateTable('users')
-          .set({ is_expert: true, updated_at: now })
-          .where('id', '=', owner.user_id)
-          .execute();
-      }
-      return this.present(saved);
-    });
+    }
+    return this.present(saved);
   }
 
   async dashboard(userId: string) {

@@ -142,6 +142,7 @@ export class OrderPayments {
         platformFee: fee,
       });
     }
+    await this.ledger.postPlatformIncome(tx, order.id, fee);
   }
 
   private async applyCallback(paymentId: string, orderId: string, tradeNo: string) {

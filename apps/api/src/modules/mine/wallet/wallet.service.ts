@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
-import { sql, type Selectable } from 'kysely';
+import { sql, type Selectable, type Transaction } from 'kysely';
 import { Database } from '../../../common/database';
-import type { Withdrawals } from '../../../common/database.generated';
+import type { DB, Withdrawals } from '../../../common/database.generated';
 import { encryptField, hashField } from '../../../common/field-crypto';
 import { ApiError } from '../../../common/http';
 import { IdempotencyService } from '../../../common/idempotency';
@@ -169,60 +169,70 @@ export class WalletService {
   }
 
   async changeStatus(id: string, next: Destination, reviewer?: string, reason?: string) {
-    return this.db.transaction().execute(async (tx) => {
-      const row = await tx
-        .selectFrom('withdrawals')
-        .selectAll()
-        .where('id', '=', id)
-        .forUpdate()
-        .executeTakeFirst();
-      if (!row) throw new ApiError(40001, '提现记录不存在');
-      if (row.status === next) return this.present(row);
-      if (!allowedWithdrawalTransitions[row.status]?.includes(next)) {
-        throw new ApiError(40901, '提现状态不支持此操作');
-      }
-      const amount = BigInt(row.amount);
-      const final = ['succeeded', 'failed', 'rejected'].includes(next);
-      const base = { userId: row.user_id, bizType: 'withdrawal', bizId: id };
+    return this.db
+      .transaction()
+      .execute((tx) => this.changeStatusIn(tx, id, next, reviewer, reason));
+  }
 
-      if (next === 'succeeded') {
-        await this.ledger.post(tx, {
-          ...base,
-          account: 'frozen',
-          purpose: 'withdraw_success',
-          change: -amount,
-        });
-      } else if (next === 'failed' || next === 'rejected') {
-        await this.ledger.post(tx, {
-          ...base,
-          account: 'frozen',
-          purpose: 'withdraw_fail_unfreeze',
-          change: -amount,
-        });
-        await this.ledger.post(tx, {
-          ...base,
-          account: 'balance',
-          purpose: 'withdraw_fail_unfreeze',
-          change: amount,
-        });
-      }
-      const updated = await tx
-        .updateTable('withdrawals')
-        .set({
-          status: next,
-          reviewed_by: reviewer ?? row.reviewed_by,
-          reject_reason:
-            next === 'rejected' || next === 'failed'
-              ? reason?.trim() || '提现未完成'
-              : row.reject_reason,
-          finished_at: final ? new Date() : null,
-        })
-        .where('id', '=', id)
-        .where('status', '=', row.status)
-        .returningAll()
-        .executeTakeFirstOrThrow();
-      return this.present(updated);
-    });
+  async changeStatusIn(
+    tx: Transaction<DB>,
+    id: string,
+    next: Destination,
+    reviewer?: string,
+    reason?: string,
+  ) {
+    const row = await tx
+      .selectFrom('withdrawals')
+      .selectAll()
+      .where('id', '=', id)
+      .forUpdate()
+      .executeTakeFirst();
+    if (!row) throw new ApiError(40001, '提现记录不存在');
+    if (row.status === next) return this.present(row);
+    if (!allowedWithdrawalTransitions[row.status]?.includes(next)) {
+      throw new ApiError(40901, '提现状态不支持此操作');
+    }
+    const amount = BigInt(row.amount);
+    const final = ['succeeded', 'failed', 'rejected'].includes(next);
+    const base = { userId: row.user_id, bizType: 'withdrawal', bizId: id };
+
+    if (next === 'succeeded') {
+      await this.ledger.post(tx, {
+        ...base,
+        account: 'frozen',
+        purpose: 'withdraw_success',
+        change: -amount,
+      });
+    } else if (next === 'failed' || next === 'rejected') {
+      await this.ledger.post(tx, {
+        ...base,
+        account: 'frozen',
+        purpose: 'withdraw_fail_unfreeze',
+        change: -amount,
+      });
+      await this.ledger.post(tx, {
+        ...base,
+        account: 'balance',
+        purpose: 'withdraw_fail_unfreeze',
+        change: amount,
+      });
+    }
+    const updated = await tx
+      .updateTable('withdrawals')
+      .set({
+        status: next,
+        reviewed_by: reviewer ?? row.reviewed_by,
+        reject_reason:
+          next === 'rejected' || next === 'failed'
+            ? reason?.trim() || '提现未完成'
+            : row.reject_reason,
+        finished_at: final ? new Date() : null,
+      })
+      .where('id', '=', id)
+      .where('status', '=', row.status)
+      .returningAll()
+      .executeTakeFirstOrThrow();
+    return this.present(updated);
   }
 
   private present(row: Selectable<Withdrawals>) {

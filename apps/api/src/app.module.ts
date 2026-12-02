@@ -6,6 +6,7 @@ import { AuthModule } from './common/auth';
 import { Database, DatabaseModule } from './common/database';
 import { RedisConnection, RedisModule } from './common/redis';
 import { RequestSignatureGuard } from './common/request-security';
+import { AdminModule } from './modules/admin/admin.module';
 import { AccountModule } from './modules/account/account.module';
 import { ConfigModule } from './modules/config/config.module';
 import { HomeModule } from './modules/home/home.module';
@@ -48,6 +49,7 @@ class HealthController {
     RedisModule,
     AuthModule,
     AccountModule,
+    AdminModule,
     ConfigModule,
     IdentityModule,
     HomeModule,

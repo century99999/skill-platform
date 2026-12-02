@@ -360,14 +360,21 @@ Mock 回调接收 `{from_id,to_id,text}`，用 `MOCK_IM_WEBHOOK_SECRET` 对原�
 
 ## 8. 管理后台（Admin，单独鉴权）
 
-| 模块 | 主要接口 |
-|---|---|
-| 审核中心 | 技能审核、资质审核、头像/昵称/简介、视频、评论（读 `content_audits`） |
-| 用户管理 | 查询、封禁/解封、实名信息查看（脱敏 + 操作留痕） |
-| 订单与纠纷 | 订单查询、纠纷仲裁（全额退 / 放款 / 部分退款） |
-| 财务 | 提现审核、分账对账、内购对账、资金流水导出 |
-| 运营 | 分类管理、banner、优惠券模板、等级与任务配置、`app_configs` |
-| 风控 | 举报处理、异常账号（多账号同设备、频繁取消、刷单） |
+以下路径均以 `/api/v1/admin` 为前缀。使用 `POST /auth/login` 提交管理员账号和密码，之后以独立 Bearer 会话访问管理接口。`GET /auth/me` 返回当前角色，`POST /auth/logout` 吊销当前会话。应用用户凭证无法访问管理接口。超级管理员有全部权限。
+
+| 模块 | 主要接口 | 管理角色 |
+| --- | --- | --- |
+| 审核中心 | `GET /moderation`，`POST /moderation/:id/resolve` | 审核员 |
+| 用户管理 | `GET /users`，`POST /users/:id/ban`，`GET /users/:id/identity`（脱敏并记录操作） | 客服 |
+| 订单与纠纷 | `GET /orders`，`GET /disputes`，`POST /disputes/:id/arbitrate` | 客服可查，财务可查并仲裁 |
+| 财务 | `GET /finance/withdrawals`，`POST /finance/withdrawals/:id/review`，`GET /finance/reconciliation[/:id]`，`GET /finance/iap`，`POST /finance/ledger/:kind/export` | 财务 |
+| 运营 | `GET/POST /catalog/:kind`，`PUT /catalog/:kind/:key` | 超级管理员 |
+| 举报和风险 | `GET /reports`，`POST /reports/:id/resolve`，`GET /risk/accounts` | 客服 |
+| 操作日志 | `GET /audit-logs` | 超级管理员 |
+
+- 仲裁请求提供 `outcome` 和 `reason`。`refund` 全额退款，`release` 放款，`partial` 同时提供以分计的整数 `refund_amount`。前者终态为 `refunded`，后两者终态为 `completed`。
+- 提现审核发送 `status`。批准后款项保持冻结，财务可依次标记 `paying` 和 `succeeded`。标记 `rejected` 或 `failed` 时需附 `reason`，资金退回可用余额。
+- 运营配置传 `{values}`。配置类型包括 `categories`、`banners`、`coupons`、`levels`、`privileges`、`tasks`、`configs`。资金导出类型为 `platform` 或 `wallet`。风险线索为最近 30 天的聚合统计。
 
 ---
 

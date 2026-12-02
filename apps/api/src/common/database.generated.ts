@@ -37,6 +37,33 @@ export interface AccountDeletions {
   user_id: Int8;
 }
 
+export interface AdminAccounts {
+  enabled: Generated<boolean>;
+  password_hash: string;
+  role: string;
+  user_id: Int8;
+  username: string;
+}
+
+export interface AdminAuditLogs {
+  action: string;
+  admin_id: Int8;
+  created_at: Generated<Timestamp>;
+  id: Generated<Int8>;
+  request_id: string | null;
+  resource: string;
+  target_id: string;
+}
+
+export interface AdminSessions {
+  admin_id: Int8;
+  created_at: Generated<Timestamp>;
+  expires_at: Timestamp;
+  id: Generated<Int8>;
+  revoked_at: Timestamp | null;
+  token_hash: string;
+}
+
 export interface AppConfigs {
   description: string | null;
   key: string;
@@ -263,11 +290,13 @@ export interface IdentityVerifications {
 export interface OrderEvents {
   actor_id: Int8 | null;
   created_at: Generated<Timestamp>;
+  event_kind: string | null;
   from_status: string | null;
   id: Generated<Int8>;
   location: string | null;
   note: string | null;
   order_id: Int8;
+  refund_amount: Int8 | null;
   to_status: string;
 }
 
@@ -327,6 +356,12 @@ export interface Payments {
   profit_sharing: Generated<boolean>;
   status: Generated<string>;
   user_id: Int8;
+}
+
+export interface PlatformIncomeLedger {
+  amount: Int8;
+  created_at: Generated<Timestamp>;
+  order_id: Int8;
 }
 
 export interface ProfileVisits {
@@ -632,6 +667,9 @@ export interface Withdrawals {
 
 export interface DB {
   account_deletions: AccountDeletions;
+  admin_accounts: AdminAccounts;
+  admin_audit_logs: AdminAuditLogs;
+  admin_sessions: AdminSessions;
   app_configs: AppConfigs;
   app_versions: AppVersions;
   banners: Banners;
@@ -657,6 +695,7 @@ export interface DB {
   order_sos_events: OrderSosEvents;
   orders: Orders;
   payments: Payments;
+  platform_income_ledger: PlatformIncomeLedger;
   profile_visits: ProfileVisits;
   refresh_tokens: RefreshTokens;
   refunds: Refunds;

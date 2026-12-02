@@ -48,6 +48,10 @@ export class OrderStateMachine {
       actorId?: string | null;
       note?: string;
       location?: Coordinates;
+      event?: {
+        kind: 'arbitration_refund' | 'arbitration_release' | 'arbitration_partial';
+        refund: bigint;
+      };
       patch?: Omit<Updateable<Orders>, 'status'>;
     } = {},
   ) {
@@ -73,6 +77,8 @@ export class OrderStateMachine {
         actor_id: options.actorId ?? null,
         note: options.note ?? null,
         location: options.location ? point(options.location) : null,
+        event_kind: options.event?.kind,
+        refund_amount: options.event?.refund.toString(),
       })
       .execute();
     return next;
