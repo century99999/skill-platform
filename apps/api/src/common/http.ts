@@ -12,9 +12,11 @@ import {
 } from '@nestjs/common';
 import type { NextFunction, Request, Response } from 'express';
 import { map, Observable } from 'rxjs';
+import { trackUnhandled } from './error-tracking';
+import { writeProductionLog } from './production-log';
 
 export type Actor = { sub: string; role: 'user' | 'admin'; sid: string };
-export type ApiRequest = Request & { requestId: string; actor?: Actor };
+export type ApiRequest = Request & { requestId: string; actor?: Actor; loggingUserId?: string };
 
 const statuses = {
   40001: 400,
@@ -53,18 +55,35 @@ export class ApiError extends HttpException {
 
 const logger = new Logger('HTTP');
 
-export function requestContext(req: ApiRequest, res: Response, next: NextFunction) {
-  req.requestId = randomUUID();
-  res.setHeader('X-Request-Id', req.requestId);
-  const started = process.hrtime.bigint();
-  res.on('finish', () => {
-    const ms = Number(process.hrtime.bigint() - started) / 1_000_000;
-    const route = typeof req.route?.path === 'string' ? req.route.path : '(unmatched)';
-    logger.log(
-      `${req.method} ${route} ${res.statusCode} ${ms.toFixed(1)}ms request_id=${req.requestId}`,
-    );
-  });
-  next();
+export function requestContext(
+  observe: (request: ApiRequest, route: string, status: number, milliseconds: number) => void,
+) {
+  return (req: ApiRequest, res: Response, next: NextFunction) => {
+    req.requestId = randomUUID();
+    res.setHeader('X-Request-Id', req.requestId);
+    const started = process.hrtime.bigint();
+    res.on('finish', () => {
+      const ms = Number(process.hrtime.bigint() - started) / 1_000_000;
+      const route = typeof req.route?.path === 'string' ? req.route.path : '(unmatched)';
+      observe(req, route, res.statusCode, ms);
+      if (process.env.NODE_ENV === 'production') {
+        writeProductionLog('info', 'HTTP request', {
+          context: 'HTTP',
+          request_id: req.requestId,
+          user_id: req.actor?.sub ?? req.loggingUserId,
+          method: req.method,
+          route,
+          status: res.statusCode,
+          duration_ms: Math.round(ms * 100) / 100,
+        });
+      } else {
+        logger.log(
+          `${req.method} ${route} ${res.statusCode} ${ms.toFixed(1)}ms request_id=${req.requestId}`,
+        );
+      }
+    });
+    next();
+  };
 }
 
 @Injectable()
@@ -103,6 +122,7 @@ export class ApiExceptionFilter implements ExceptionFilter {
           : '请求内容无效';
     if (status >= 500) {
       logger.error(`request_id=${request.requestId} status=${status}`);
+      trackUnhandled(error, request);
     }
     response.status(status).json({ code, message, data: null, request_id: request.requestId });
   }

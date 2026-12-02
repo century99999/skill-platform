@@ -1,6 +1,8 @@
 import { requiredEnv } from '../common/env';
 
-export const jobPrefix = 'skill-platform';
+export function jobPrefix() {
+  return process.env.BULLMQ_PREFIX ?? 'skill-platform';
+}
 
 export function jobConnection() {
   const redis = new URL(requiredEnv('REDIS_URL'));

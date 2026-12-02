@@ -22,12 +22,13 @@ export class AccountJobs implements OnApplicationBootstrap, BeforeApplicationShu
   async onApplicationBootstrap() {
     if (process.env.NODE_ENV === 'test' || process.env.ACCOUNT_JOBS_ENABLED === 'false') return;
     const connection = jobConnection();
-    const prefix = jobPrefix;
+    const prefix = jobPrefix();
     this.queue = new Queue(queueName, {
       prefix,
       connection: { ...connection, maxRetriesPerRequest: 1 },
     });
     this.queue.on('error', () => this.logger.error('Account maintenance queue unavailable'));
+    await this.queue.setGlobalConcurrency(1);
     await this.queue.upsertJobScheduler(
       scheduleName,
       { pattern: '0 3 * * *', tz: 'Asia/Shanghai' },
@@ -51,6 +52,10 @@ export class AccountJobs implements OnApplicationBootstrap, BeforeApplicationShu
     );
     this.worker.on('error', () => this.logger.error('Account maintenance worker unavailable'));
     this.worker.on('failed', () => this.logger.error('Account maintenance job failed'));
+  }
+
+  async waiting() {
+    return (await this.queue?.getWaitingCount()) ?? 0;
   }
 
   async beforeApplicationShutdown() {

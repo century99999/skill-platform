@@ -6,6 +6,8 @@ import { AuthModule } from './common/auth';
 import { Database, DatabaseModule } from './common/database';
 import { RedisConnection, RedisModule } from './common/redis';
 import { RequestSignatureGuard } from './common/request-security';
+import { MetricsController, TelemetryModule } from './common/telemetry';
+import { TrafficGuard, TrafficModule } from './common/traffic';
 import { AdminModule } from './modules/admin/admin.module';
 import { AccountModule } from './modules/account/account.module';
 import { ConfigModule } from './modules/config/config.module';
@@ -28,7 +30,12 @@ class HealthController {
     private readonly redis: RedisConnection,
   ) {}
 
-  @Get()
+  @Get('live')
+  live() {
+    return { status: 'ok' };
+  }
+
+  @Get(['', 'ready'])
   @ApiOkResponse({ description: 'PostgreSQL 与 Redis 均可用' })
   @ApiServiceUnavailableResponse({ description: '依赖服务暂不可用' })
   async get() {
@@ -47,6 +54,8 @@ class HealthController {
   imports: [
     DatabaseModule,
     RedisModule,
+    TelemetryModule,
+    TrafficModule,
     AuthModule,
     AccountModule,
     AdminModule,
@@ -60,7 +69,12 @@ class HealthController {
     UserModule,
     BenefitsModule,
   ],
-  providers: [AccountJobs, OrderJobs, { provide: APP_GUARD, useClass: RequestSignatureGuard }],
-  controllers: [HealthController],
+  providers: [
+    AccountJobs,
+    OrderJobs,
+    { provide: APP_GUARD, useExisting: TrafficGuard },
+    { provide: APP_GUARD, useClass: RequestSignatureGuard },
+  ],
+  controllers: [HealthController, MetricsController],
 })
 export class AppModule {}

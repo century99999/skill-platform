@@ -9,6 +9,7 @@ import { JwtModule, JwtService } from '@nestjs/jwt';
 import { Database } from './database';
 import { jwtAccessSecret } from './env';
 import { Actor, ApiError, ApiRequest } from './http';
+import { TrafficLimiter } from './traffic';
 
 const audience = 'skill-platform-app';
 const issuer = 'skill-platform';
@@ -19,6 +20,7 @@ export class JwtAuthGuard implements CanActivate {
   constructor(
     private readonly jwt: JwtService,
     private readonly database: Database,
+    private readonly traffic: TrafficLimiter,
   ) {}
 
   async canActivate(context: ExecutionContext) {
@@ -55,6 +57,7 @@ export class JwtAuthGuard implements CanActivate {
       .executeTakeFirst();
     if (!session) throw new ApiError(40101, '登录会话已结束');
     req.actor = actor;
+    await this.traffic.check(req, actor.sub);
     return true;
   }
 }

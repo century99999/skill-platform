@@ -5,7 +5,9 @@ import { setTimeout as wait } from 'node:timers/promises';
 import { Client } from 'pg';
 import { requiredEnv } from '../src/common/env';
 
-const directory = resolve(__dirname, '../../../db/migrations');
+const directory = process.env.DB_MIGRATIONS_DIR
+  ? resolve(process.env.DB_MIGRATIONS_DIR)
+  : resolve(__dirname, '../../../db/migrations');
 const migrationLock = 12039301;
 
 async function connect() {
@@ -86,6 +88,12 @@ async function migrate() {
 }
 
 void migrate().catch((error: unknown) => {
-  console.error('Database migration failed.', error);
+  if (process.env.NODE_ENV === 'production') {
+    const code = (error as NodeJS.ErrnoException | null)?.code;
+    console.error(
+      'Database migration failed.',
+      typeof code === 'string' && /^[\w]{1,20}$/.test(code) ? code : 'UNKNOWN',
+    );
+  } else console.error('Database migration failed.', error);
   process.exitCode = 1;
 });

@@ -30,11 +30,13 @@ export class OrderJobs implements OnApplicationBootstrap, BeforeApplicationShutd
   async onApplicationBootstrap() {
     if (process.env.NODE_ENV === 'test' || process.env.ORDER_JOBS_ENABLED === 'false') return;
     const connection = jobConnection();
+    const prefix = jobPrefix();
     this.queue = new Queue(queueName, {
-      prefix: jobPrefix,
+      prefix,
       connection: { ...connection, maxRetriesPerRequest: 1 },
     });
     this.queue.on('error', () => this.logger.error('Order maintenance queue unavailable'));
+    await this.queue.setGlobalConcurrency(1);
     const options = {
       attempts: 3,
       backoff: { type: 'exponential', delay: 5000 },
@@ -64,10 +66,14 @@ export class OrderJobs implements OnApplicationBootstrap, BeforeApplicationShutd
         } else if (name === confirmJob) await this.orders.autoConfirm();
         else if (name === couponsJob) await this.benefits.expireCoupons();
       },
-      { prefix: jobPrefix, connection: { ...connection, maxRetriesPerRequest: null } },
+      { prefix, connection: { ...connection, maxRetriesPerRequest: null } },
     );
     this.worker.on('error', () => this.logger.error('Order maintenance worker unavailable'));
     this.worker.on('failed', () => this.logger.error('Order maintenance job failed'));
+  }
+
+  async waiting() {
+    return (await this.queue?.getWaitingCount()) ?? 0;
   }
 
   async beforeApplicationShutdown() {

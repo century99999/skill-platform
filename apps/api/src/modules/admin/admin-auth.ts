@@ -21,6 +21,7 @@ import { Database } from '../../common/database';
 import { checkPassword, hashField, hashPassword } from '../../common/field-crypto';
 import { ApiError, type ApiRequest } from '../../common/http';
 import { RedisConnection } from '../../common/redis';
+import { TrafficLimiter } from '../../common/traffic';
 import { AdminAudit, type AdminActor, type AdminRole } from './admin-audit';
 
 const roleKey = Symbol('adminRoles');
@@ -48,6 +49,7 @@ export class AdminGuard implements CanActivate {
   constructor(
     private readonly db: Database,
     private readonly reflector: Reflector,
+    private readonly traffic: TrafficLimiter,
   ) {}
 
   async canActivate(context: ExecutionContext) {
@@ -68,6 +70,8 @@ export class AdminGuard implements CanActivate {
       .where('u.status', '=', 'active')
       .executeTakeFirst();
     if (!admin) throw new ApiError(40101, '管理员会话已失效');
+    req.loggingUserId = admin.id;
+    await this.traffic.check(req, admin.id);
     const role = admin.role as AdminRole;
     const allowed = this.reflector.getAllAndOverride<AdminRole[]>(roleKey, [
       context.getHandler(),
