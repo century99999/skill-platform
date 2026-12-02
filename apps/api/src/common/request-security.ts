@@ -1,17 +1,29 @@
 import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
-import { CanActivate, ExecutionContext, Injectable, RawBodyRequest } from '@nestjs/common';
+import {
+  CanActivate,
+  ExecutionContext,
+  Injectable,
+  RawBodyRequest,
+  SetMetadata,
+} from '@nestjs/common';
+import { Reflector } from '@nestjs/core';
 import { requiredEnv } from './env';
 import { ApiError, ApiRequest } from './http';
 import { RedisConnection } from './redis';
 import { AccountProviders } from '../providers/account.providers';
 
 const skewSeconds = 300;
+const providerCallback = Symbol('providerCallback');
+export const ProviderCallback = () => SetMetadata(providerCallback, true);
 
 @Injectable()
 export class RequestSignatureGuard implements CanActivate {
   private readonly secret?: string;
 
-  constructor(private readonly redis: RedisConnection) {
+  constructor(
+    private readonly redis: RedisConnection,
+    private readonly reflector: Reflector,
+  ) {
     const production = process.env.NODE_ENV === 'production';
     const mode = process.env.REQUEST_SIGNING_MODE ?? (production ? 'required' : 'disabled');
     if (mode === 'required') {
@@ -25,7 +37,12 @@ export class RequestSignatureGuard implements CanActivate {
 
   async canActivate(context: ExecutionContext) {
     const req = context.switchToHttp().getRequest<RawBodyRequest<ApiRequest>>();
-    if (!this.secret || !req.path.startsWith('/api/v1/')) return true;
+    if (
+      !this.secret ||
+      !req.path.startsWith('/api/v1/') ||
+      this.reflector.get<boolean>(providerCallback, context.getHandler())
+    )
+      return true;
 
     const timestamp = req.get('x-timestamp') ?? '';
     const nonce = req.get('x-nonce') ?? '';

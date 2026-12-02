@@ -523,7 +523,12 @@ describe('M1 Account and Config', () => {
 
   it('lists all Account and Config operations in Swagger', async () => {
     const spec = await api().get('/api/docs-json').expect(200);
-    expect(Object.keys(spec.body.paths).filter((path) => path.startsWith(prefix))).toHaveLength(21);
+    const accountAndConfigPaths = Object.entries(spec.body.paths).filter(([, value]) =>
+      Object.values(value as Record<string, { tags?: string[] }>).some((item) =>
+        item.tags?.some((tag) => ['Account', 'Config'].includes(tag)),
+      ),
+    );
+    expect(accountAndConfigPaths).toHaveLength(21);
     expect(spec.body.paths[`${prefix}/account/deletion`]).toMatchObject({
       post: expect.any(Object),
       delete: expect.any(Object),

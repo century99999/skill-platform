@@ -8,6 +8,7 @@ import { RedisConnection, RedisModule } from './common/redis';
 import { RequestSignatureGuard } from './common/request-security';
 import { AccountModule } from './modules/account/account.module';
 import { ConfigModule } from './modules/config/config.module';
+import { IdentityModule } from './modules/identity/identity.module';
 import { AccountJobs } from './jobs/account-jobs';
 
 @ApiTags('Health')
@@ -34,7 +35,7 @@ class HealthController {
 }
 
 @Module({
-  imports: [DatabaseModule, RedisModule, AuthModule, AccountModule, ConfigModule],
+  imports: [DatabaseModule, RedisModule, AuthModule, AccountModule, ConfigModule, IdentityModule],
   providers: [AccountJobs, { provide: APP_GUARD, useClass: RequestSignatureGuard }],
   controllers: [HealthController],
 })

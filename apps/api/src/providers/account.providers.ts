@@ -68,9 +68,9 @@ class TencentDeviceRiskProvider implements DeviceRiskProvider {
   }
 }
 
-export function providerMode(name: string, real: string): 'mock' | 'real' {
+export function providerMode(name: string, ...real: string[]): 'mock' | 'real' {
   const mode = process.env[name] ?? 'mock';
-  if (mode === real) return 'real';
+  if (real.includes(mode)) return 'real';
   if (mode === 'mock' && ['development', 'test'].includes(process.env.NODE_ENV ?? ''))
     return 'mock';
   throw new Error(`Invalid or unsafe provider mode for ${name}`);
