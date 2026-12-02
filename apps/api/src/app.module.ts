@@ -1,0 +1,35 @@
+import { Controller, Get, Module, ServiceUnavailableException } from '@nestjs/common';
+import { ApiOkResponse, ApiServiceUnavailableResponse, ApiTags } from '@nestjs/swagger';
+import { sql } from 'kysely';
+import { AuthModule } from './common/auth';
+import { Database, DatabaseModule } from './common/database';
+import { RedisConnection, RedisModule } from './common/redis';
+
+@ApiTags('Health')
+@Controller('health')
+class HealthController {
+  constructor(
+    private readonly database: Database,
+    private readonly redis: RedisConnection,
+  ) {}
+
+  @Get()
+  @ApiOkResponse({ description: 'PostgreSQL 与 Redis 均可用' })
+  @ApiServiceUnavailableResponse({ description: '依赖服务暂不可用' })
+  async get() {
+    const checks = await Promise.allSettled([
+      sql`select 1`.execute(this.database),
+      this.redis.ping(),
+    ]);
+    if (checks.some((result) => result.status === 'rejected')) {
+      throw new ServiceUnavailableException();
+    }
+    return { status: 'ok', postgres: 'ok', redis: 'ok' };
+  }
+}
+
+@Module({
+  imports: [DatabaseModule, RedisModule, AuthModule],
+  controllers: [HealthController],
+})
+export class AppModule {}
