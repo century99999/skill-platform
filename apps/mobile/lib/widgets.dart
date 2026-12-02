@@ -94,7 +94,9 @@ class _LoadedPageState extends ConsumerState<LoadedPage> {
 
   Future<void> reload() async {
     final next = widget.load(ref.read(apiProvider));
-    setState(() => _data = next);
+    setState(() {
+      _data = next;
+    });
     try {
       await next;
     } catch (_) {

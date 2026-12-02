@@ -27,4 +27,16 @@ flutter test --dart-define=API_ORIGIN=http://127.0.0.1:3000 \
   --dart-define=MOCK_MODE=true --dart-define=M8_SMOKE=true
 ```
 
-最后一条命令需要运行中的本地开发 API，会创建合成账号、技能和交易，用于验证 Flutter API 客户端与后端的交易流程。另需使用 iOS 和 Android 模拟器验证原生运行和页面操作。
+最后一条命令需要运行中的本地开发 API，会创建合成账号、技能和交易，用于验证 Flutter API 客户端与后端的交易流程。这是 Flutter 客户端接口检查。
+
+### iOS 与 Android 模拟器验收
+
+先启动本地开发 API 和目标模拟器，再在本目录通过 `flutter devices` 找到设备 ID。分别在 iOS 和 Android 上执行以下命令。
+
+```sh
+flutter pub get
+flutter test integration_test/order_lifecycle_test.dart -d <模拟器-ID> \
+  --dart-define=MOCK_MODE=true
+```
+
+测试会操作实际 App 页面，注册两个合成账号并完成实名认证、发布技能、下单、模拟支付、达人接单、买家确认和五星评价。每次运行创建一笔开发订单，成功时会输出 `M8_ACCEPTANCE_ORDER`，可用于核对付款与结算流水。

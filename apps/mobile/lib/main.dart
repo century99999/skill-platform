@@ -154,7 +154,11 @@ class _ProfileGateState extends ConsumerState<ProfileGate> {
   }
 
   Future<Record> _load() => ref.read(apiProvider).get('/account/me');
-  void _retry() => setState(() => _profile = _load());
+  void _retry() {
+    setState(() {
+      _profile = _load();
+    });
+  }
 
   @override
   Widget build(BuildContext context) => FutureBuilder<Record>(
