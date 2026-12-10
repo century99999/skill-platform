@@ -3,9 +3,11 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'api.dart';
+import 'compliance.dart';
 import 'discovery.dart';
 import 'device_push.dart';
 import 'social.dart';
+import 'version_check.dart';
 import 'widgets.dart';
 
 class MinePage extends ConsumerWidget {
@@ -51,6 +53,12 @@ class MinePage extends ConsumerWidget {
         const SocialList(title: '我的关注', path: '/me/following'),
       ),
       _entry(context, Icons.settings_outlined, '设置', const SettingsPage()),
+      _entry(
+        context,
+        Icons.person_remove_outlined,
+        '账号注销',
+        const AccountDeletionPage(),
+      ),
       const SizedBox(height: 12),
       SubmitButton(
         '退出登录',
@@ -780,6 +788,64 @@ class SettingsPage extends ConsumerWidget {
           context,
           const SocialList(title: '黑名单', path: '/me/blocks', blocked: true),
         ),
+      ),
+      const Divider(),
+      ListTile(
+        title: const Text('个人信息收集清单'),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: () => openPage(context, const PersonalInfoListPage()),
+      ),
+      ListTile(
+        title: const Text('第三方 SDK 共享清单'),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: () => openPage(context, const ThirdPartySdkListPage()),
+      ),
+      ListTile(
+        title: const Text('用户协议'),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: () => openPage(
+          context,
+          const AgreementSummaryPage(type: 'user', title: '用户协议'),
+        ),
+      ),
+      ListTile(
+        title: const Text('隐私政策'),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: () => openPage(
+          context,
+          const AgreementSummaryPage(type: 'privacy', title: '隐私政策'),
+        ),
+      ),
+      ListTile(
+        title: const Text('检查更新'),
+        subtitle: Text('当前构建号 $appBuildNumber'),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: () async {
+          final info = await fetchAppVersion(ref.read(apiProvider));
+          if (!context.mounted) return;
+          if (info == null) {
+            toast(context, '暂无法检查更新，请稍后重试');
+            return;
+          }
+          if (!info.updateAvailable) {
+            toast(context, '当前已是最新版本');
+            return;
+          }
+          await showVersionUpdateDialog(context, info);
+        },
+      ),
+      ListTile(
+        leading: Icon(
+          Icons.delete_forever_outlined,
+          color: Theme.of(context).colorScheme.error,
+        ),
+        title: Text(
+          '账号注销',
+          style: TextStyle(color: Theme.of(context).colorScheme.error),
+        ),
+        subtitle: const Text('7 天冷静期后永久匿名化清除账号'),
+        trailing: const Icon(Icons.chevron_right),
+        onTap: () => openPage(context, const AccountDeletionPage()),
       ),
     ],
   );

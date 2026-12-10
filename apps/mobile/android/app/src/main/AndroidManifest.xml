@@ -3,9 +3,13 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
     <application
         android:allowBackup="false"
+        android:usesCleartextTraffic="false"
         android:label="技能平台"
         android:name="${applicationName}"
         android:icon="@mipmap/ic_launcher">
+        <meta-data
+            android:name="SKILL_PLATFORM_CHANNEL"
+            android:value="${APP_CHANNEL}" />
         <activity
             android:name=".MainActivity"
             android:exported="true"

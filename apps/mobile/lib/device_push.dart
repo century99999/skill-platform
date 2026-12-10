@@ -8,6 +8,7 @@ import 'package:jpush_flutter/jpush_flutter.dart';
 import 'package:jpush_flutter/jpush_interface.dart';
 
 import 'api.dart';
+import 'compliance.dart';
 import 'refresh_token_store.dart';
 
 final devicePushProvider = Provider<DevicePush>((ref) {
@@ -16,11 +17,13 @@ final devicePushProvider = Provider<DevicePush>((ref) {
     previous,
     next,
   ) {
+    if (ref.read(privacyConsentProvider).value != true) return;
     if (previous != null && previous != next) {
       unawaited(push.disable().catchError((Object _) {}));
     }
   });
   ref.listen(sessionStartupProvider, (_, next) {
+    if (ref.read(privacyConsentProvider).value != true) return;
     if (!next.isLoading && ref.read(sessionProvider) == null) {
       unawaited(push.disable().catchError((Object _) {}));
     }

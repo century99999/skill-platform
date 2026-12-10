@@ -1,14 +1,22 @@
-import 'package:material_ui/material_ui.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
 
 import 'api.dart';
+import 'compliance.dart';
+import 'crash_reporter.dart';
 import 'demands.dart';
-import 'discovery.dart';
 import 'device_push.dart';
-import 'mine.dart';
+import 'discovery.dart';
 import 'messages.dart';
+import 'mine.dart';
 import 'orders.dart';
+import 'version_check.dart';
 import 'widgets.dart';
+
+const wechatLoginEnabled = bool.fromEnvironment('WECHAT_LOGIN_ENABLED');
+const appleLoginEnabled =
+    bool.fromEnvironment('APPLE_LOGIN_ENABLED') || wechatLoginEnabled;
 
 void main() => runApp(const ProviderScope(child: SkillPlatform()));
 
@@ -16,11 +24,13 @@ class SkillPlatform extends ConsumerWidget {
   const SkillPlatform({super.key});
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    ref.watch(devicePushProvider);
-    final restoring = ref.watch(sessionStartupProvider).isLoading;
-    final user = ref.watch(sessionProvider.select((session) => session?.id));
+    final consent = ref.watch(privacyConsentProvider);
+    final accepted = consent.value == true;
+    final user = accepted
+        ? ref.watch(sessionProvider.select((session) => session?.id))
+        : null;
     return MaterialApp(
-      key: ValueKey(user),
+      key: ValueKey('$accepted:$user'),
       title: '技能平台',
       locale: const Locale('zh', 'CN'),
       supportedLocales: const [Locale('zh', 'CN')],
@@ -38,16 +48,56 @@ class SkillPlatform extends ConsumerWidget {
           border: OutlineInputBorder(),
         ),
       ),
-      home: restoring
+      home: consent.isLoading
           ? const Scaffold(
               body: Center(
-                child: CircularProgressIndicator(semanticsLabel: '正在恢复登录'),
+                child: CircularProgressIndicator(semanticsLabel: '正在初始化'),
               ),
             )
-          : user == null
-          ? const LoginPage()
-          : const ProfileGate(),
+          : !accepted
+          ? const PrivacyConsentGate()
+          : const _ConsentedShell(),
     );
+  }
+}
+
+class _ConsentedShell extends ConsumerStatefulWidget {
+  const _ConsentedShell();
+
+  @override
+  ConsumerState<_ConsentedShell> createState() => _ConsentedShellState();
+}
+
+class _ConsentedShellState extends ConsumerState<_ConsentedShell> {
+  bool _versionPrompted = false;
+
+  @override
+  void initState() {
+    super.initState();
+    ref.read(crashReporterProvider).enableAfterConsent();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    ref.watch(devicePushProvider);
+    final version = ref.watch(appVersionCheckProvider).value;
+    if (version != null && version.updateAvailable && !_versionPrompted) {
+      _versionPrompted = true;
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) showVersionUpdateDialog(context, version);
+      });
+    }
+    final restoring = ref.watch(sessionStartupProvider).isLoading;
+    final user = ref.watch(sessionProvider.select((session) => session?.id));
+    if (restoring) {
+      return const Scaffold(
+        body: Center(
+          child: CircularProgressIndicator(semanticsLabel: '正在恢复登录'),
+        ),
+      );
+    }
+    if (user == null) return const LoginPage();
+    return const ProfileGate();
   }
 }
 
@@ -98,7 +148,13 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                 textAlign: TextAlign.center,
                 style: Theme.of(context).textTheme.headlineMedium,
               ),
-              const SizedBox(height: 28),
+              const SizedBox(height: 8),
+              Text(
+                '本平台仅面向年满 18 周岁成年人提供服务',
+                textAlign: TextAlign.center,
+                style: Theme.of(context).textTheme.bodySmall,
+              ),
+              const SizedBox(height: 24),
               TextField(
                 controller: _phone,
                 keyboardType: TextInputType.phone,
@@ -143,6 +199,59 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                 }
                 await ref.read(apiProvider).login(_mobile(), code);
               }),
+              if (wechatLoginEnabled || appleLoginEnabled) ...[
+                const SizedBox(height: 16),
+                const Divider(),
+                const SizedBox(height: 8),
+                if (appleLoginEnabled &&
+                    (kIsWeb || defaultTargetPlatform == TargetPlatform.iOS))
+                  SubmitButton('通过 Apple 登录', () async {
+                    await ref
+                        .read(apiProvider)
+                        .call('POST', '/auth/login/apple/nonce', authenticated: false);
+                    throw const ApiException('请在正式签名包配置 Sign in with Apple 后使用');
+                  }, outlined: true),
+                if (wechatLoginEnabled) ...[
+                  const SizedBox(height: 8),
+                  SubmitButton('微信登录', () async {
+                    throw const ApiException('请在正式发布包配置微信开放平台 AppID 后使用');
+                  }, outlined: true),
+                ],
+              ],
+              const SizedBox(height: 16),
+              Wrap(
+                alignment: WrapAlignment.center,
+                spacing: 4,
+                children: [
+                  TextButton(
+                    onPressed: () => openPage(
+                      context,
+                      const AgreementSummaryPage(type: 'user', title: '用户协议'),
+                    ),
+                    child: const Text('用户协议'),
+                  ),
+                  TextButton(
+                    onPressed: () => openPage(
+                      context,
+                      const AgreementSummaryPage(
+                        type: 'privacy',
+                        title: '隐私政策',
+                      ),
+                    ),
+                    child: const Text('隐私政策'),
+                  ),
+                  TextButton(
+                    onPressed: () =>
+                        openPage(context, const PersonalInfoListPage()),
+                    child: const Text('个人信息收集清单'),
+                  ),
+                  TextButton(
+                    onPressed: () =>
+                        openPage(context, const ThirdPartySdkListPage()),
+                    child: const Text('第三方 SDK 清单'),
+                  ),
+                ],
+              ),
             ],
           ),
         ),

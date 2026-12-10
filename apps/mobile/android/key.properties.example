@@ -1,0 +1,6 @@
+# Copy to android/key.properties on the build host (never commit real keystores or passwords).
+# Or inject via ANDROID_KEYSTORE_PATH / ANDROID_KEYSTORE_PASSWORD / ANDROID_KEY_ALIAS / ANDROID_KEY_PASSWORD.
+storeFile=/path/to/release-upload.jks
+storePassword=REPLACE_WITH_STORE_PASSWORD
+keyAlias=upload
+keyPassword=REPLACE_WITH_KEY_PASSWORD

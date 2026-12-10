@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
@@ -18,6 +20,29 @@ fun requiredPushValue(name: String): String =
     providers.environmentVariable(name).orNull?.takeIf(String::isNotBlank)
         ?: error("Missing Android push configuration: $name")
 
+val keystoreProperties = Properties().apply {
+    val propsFile = rootProject.file("key.properties")
+    if (propsFile.isFile) {
+        propsFile.inputStream().use(::load)
+    }
+}
+fun signingValue(propKey: String, envKey: String): String? =
+    providers.environmentVariable(envKey).orNull?.takeIf(String::isNotBlank)
+        ?: keystoreProperties.getProperty(propKey)?.takeIf(String::isNotBlank)
+
+val releaseStorePath = signingValue("storeFile", "ANDROID_KEYSTORE_PATH")
+val releaseStorePassword = signingValue("storePassword", "ANDROID_KEYSTORE_PASSWORD")
+val releaseKeyAlias = signingValue("keyAlias", "ANDROID_KEY_ALIAS")
+val releaseKeyPassword = signingValue("keyPassword", "ANDROID_KEY_PASSWORD")
+val hasReleaseSigning = listOf(
+    releaseStorePath,
+    releaseStorePassword,
+    releaseKeyAlias,
+    releaseKeyPassword,
+).all { !it.isNullOrBlank() }
+val allowTestSigning = providers.gradleProperty("useTestSigning").orNull == "true" ||
+    providers.environmentVariable("ANDROID_ALLOW_TEST_SIGNING").orNull == "true"
+
 android {
     namespace = "com.skillplatform.skill_platform"
     compileSdk = flutter.compileSdkVersion
@@ -29,32 +54,83 @@ android {
     }
 
     defaultConfig {
-        // TODO: Specify your own unique Application ID (https://developer.android.com/studio/build/application-id.html).
-        applicationId = "com.skillplatform.skill_platform"
+        applicationId = providers.environmentVariable("ANDROID_APPLICATION_ID").orNull
+            ?.takeIf(String::isNotBlank) ?: "com.skillplatform.skill_platform"
+        manifestPlaceholders["APP_CHANNEL"] = "official"
         for (vendor in pushVendors) {
             for (field in vendorFields.getValue(vendor)) {
                 val value = requiredPushValue(field)
                 manifestPlaceholders[field] = if (vendor == "oppo") "OP-$value" else value
             }
         }
-        // You can update the following values to match your application needs.
-        // For more information, see: https://flutter.dev/to/review-gradle-config.
         minSdk = flutter.minSdkVersion
         targetSdk = flutter.targetSdkVersion
-        // Uses the version code from pubspec.yaml. When using split APKs, 1000 * ABI_VERSION
-        // is added automatically by Flutter. (https://developer.android.com/studio/build/configure-apk-splits#configure-APK-versions)
-        // You can force using the value of versionCode by specifying the `-P force-version-code-ignoring-abi=true`
-        // flag during build.
         versionCode = flutter.versionCode
         versionName = flutter.versionName
     }
 
+    flavorDimensions += "channel"
+    productFlavors {
+        create("official") {
+            dimension = "channel"
+            manifestPlaceholders["APP_CHANNEL"] = "official"
+        }
+        create("huawei") {
+            dimension = "channel"
+            manifestPlaceholders["APP_CHANNEL"] = "huawei"
+        }
+        create("xiaomi") {
+            dimension = "channel"
+            manifestPlaceholders["APP_CHANNEL"] = "xiaomi"
+        }
+        create("oppo") {
+            dimension = "channel"
+            manifestPlaceholders["APP_CHANNEL"] = "oppo"
+        }
+        create("vivo") {
+            dimension = "channel"
+            manifestPlaceholders["APP_CHANNEL"] = "vivo"
+        }
+        create("yingyongbao") {
+            dimension = "channel"
+            manifestPlaceholders["APP_CHANNEL"] = "yingyongbao"
+        }
+    }
+
+    signingConfigs {
+        if (hasReleaseSigning) {
+            create("release") {
+                storeFile = file(releaseStorePath!!)
+                storePassword = releaseStorePassword
+                keyAlias = releaseKeyAlias
+                keyPassword = releaseKeyPassword
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            isMinifyEnabled = true
+            isShrinkResources = true
+            signingConfig = when {
+                hasReleaseSigning -> signingConfigs.getByName("release")
+                allowTestSigning -> signingConfigs.getByName("debug")
+                else -> null
+            }
         }
+    }
+}
+
+gradle.taskGraph.whenReady {
+    val buildingRelease = allTasks.any {
+        it.name.contains("Release", ignoreCase = false) &&
+            (it.name.startsWith("assemble") || it.name.startsWith("bundle"))
+    }
+    if (buildingRelease && !hasReleaseSigning && !allowTestSigning) {
+        error(
+            "Release build requires android/key.properties or ANDROID_KEYSTORE_* env vars " +
+                "(pass -PuseTestSigning=true for local test-signed release artifacts)."
+        )
     }
 }
 

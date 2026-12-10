@@ -39,4 +39,9 @@ flutter test integration_test/order_lifecycle_test.dart -d <模拟器-ID> \
   --dart-define=MOCK_MODE=true
 ```
 
-测试会操作实际 App 页面，注册两个合成账号并完成实名认证、发布技能、下单、模拟支付、达人接单、买家确认和五星评价。每次运行创建一笔开发订单，成功时会输出 `M8_ACCEPTANCE_ORDER`，可用于核对付款与结算流水。
+测试会操作实际 App 页面，完成首次隐私政策同意后注册两个合成账号，并走完实名认证、发布技能、下单、模拟支付、达人接单、买家确认、五星评价与账号注销全流程。每次运行创建一笔开发订单，成功时会输出 `M8_ACCEPTANCE_ORDER`，可用于核对付款与结算流水。
+
+## 发布构建与提审准备
+
+- 隐私清单、权限说明、审核测试路径与多渠道签名打包命令详见 [应用商店提审说明](../../docs/APP_REVIEW_NOTES.md)。
+- 发行构建通过 `--dart-define=API_ORIGIN=https://...`、`--dart-define=APP_BUILD_NUMBER=...` 与可选 `--dart-define=SENTRY_DSN=...` 注入配置；Android 渠道使用 `--flavor huawei|xiaomi|oppo|vivo|yingyongbao|official`。

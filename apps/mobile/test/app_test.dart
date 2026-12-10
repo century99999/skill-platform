@@ -4,7 +4,9 @@ import 'package:dio/dio.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:skill_platform/api.dart';
+import 'package:skill_platform/compliance.dart';
 import 'package:skill_platform/main.dart';
+import 'package:skill_platform/version_check.dart';
 
 import 'support/fake_session_api.dart';
 import 'support/memory_refresh_token_store.dart';
@@ -84,6 +86,10 @@ void main() {
 ProviderScope app(MemoryRefreshTokenStore store, FakeResponse respond) =>
     ProviderScope(
       overrides: [
+        privacyConsentStoreProvider.overrideWithValue(
+          MemoryRefreshTokenStore(privacyConsentVersion),
+        ),
+        appVersionCheckProvider.overrideWith((ref) async => null),
         refreshTokenStoreProvider.overrideWithValue(store),
         apiProvider.overrideWith((ref) {
           final api = SkillApi(

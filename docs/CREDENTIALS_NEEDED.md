@@ -85,3 +85,13 @@ Android 厂商构建可通过 `JPUSH_ANDROID_VENDORS` 指定要打入的厂商 S
 | GHCR 镜像读取授权、生产审核人、备份存储   | GitHub Packages、GitHub Environments、腾讯云备份存储                                                                     | 节点镜像仓库凭证、生产环境 Required reviewers，备份归档访问策略                                             | 项目及运维负责人 |
 
 资源规格为容量验证起点，依项目压测决定正式数量和规格。预发需可以验证等同规格、同网络拓扑的真实部署。[腾讯云 CLB](https://cloud.tencent.com/document/product/214)
+
+## 应用商店上架签名与合规材料（M10.6）
+
+| 需要的配置 / 材料                                           | 申请或生成位置                                                 | 注入位置                                                                                                                                  | 提供人             |
+| ----------------------------------------------------------- | -------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------- | ------------------ |
+| iOS 正式 Bundle ID、Apple Distribution 证书与描述文件       | Apple Developer 与 App Store Connect                           | Xcode Signing & Capabilities、`APPLE_IAP_BUNDLE_ID`、`APPLE_LOGIN_AUDIENCES`                                                              | 项目及移动端负责人 |
+| Android 发布签名 Keystore（`.jks`）及口令                   | 本地离线生成并存入密钥库（严禁提交仓库）                       | `ANDROID_KEYSTORE_PATH`、`ANDROID_KEYSTORE_PASSWORD`、`ANDROID_KEY_ALIAS`、`ANDROID_KEY_PASSWORD` 或 `apps/mobile/android/key.properties` | 移动端及运维负责人 |
+| 移动端崩溃上报 DSN                                          | Sentry 或兼容服务移动端独立项目                                | 构建参数 `--dart-define=SENTRY_DSN=...`（留空时关闭）                                                                                     | 运维负责人         |
+| 正式用户协议、隐私政策、达人服务协议、虚拟币规则 HTTPS 链接 | 法务定稿并托管到正式域名                                       | 数据库 `app_configs` 的 `agreements` 配置项                                                                                               | 法务及运营负责人   |
+| 软著 / APP ICP 备案、各渠道开发者账号与提审演示白名单账号   | 工信部备案系统、Apple / 华为 / 小米 / OPPO / vivo / 应用宝后台 | 应用市场后台与 [提审说明](APP_REVIEW_NOTES.md)                                                                                            | 项目及运营负责人   |

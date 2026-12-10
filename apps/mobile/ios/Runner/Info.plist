@@ -29,6 +29,18 @@
 	</dict>
 	<key>CFBundleVersion</key>
 	<string>$(FLUTTER_BUILD_NUMBER)</string>
+	<key>ITSAppUsesNonExemptEncryption</key>
+	<false/>
+	<key>NSLocationWhenInUseUsageDescription</key>
+	<string>用于在您主动查找附近技能、估算上门车费、线下签到及发起一键求助时获取所在位置。</string>
+	<key>NSCameraUsageDescription</key>
+	<string>用于在您主动拍摄头像、上传职业资质证明或提交订单凭证时使用相机。</string>
+	<key>NSPhotoLibraryUsageDescription</key>
+	<string>用于在您主动选择相册图片上传头像、技能展示图、职业资质证明或评价图片。</string>
+	<key>NSMicrophoneUsageDescription</key>
+	<string>仅在您主动录制语音或视频说明时使用麦克风。</string>
+	<key>NSFaceIDUsageDescription</key>
+	<string>用于安全保护本机登录凭据存储访问。</string>
 	<key>LSRequiresIPhoneOS</key>
 	<true/>
 	<key>UIApplicationSceneManifest</key>

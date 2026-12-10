@@ -110,3 +110,10 @@
 - 后台管理员登录按 IP 与账号双重限流，生产环境强制校验 TOTP 二次验证，并在数据库事务内以单调递增的 `last_totp_step` 防止同一时间步重放。
 - 所有 PostgreSQL `BIGINT` 主键参数通过 `@IsEntityId()` 显式限制在 `1..9223372036854775807`，在入口 DTO 层直接拦截越界数值。
 - 热点读接口结合局部索引（`0016_read_path_indexes.sql`）、首页分类/Banner/匿名聚合 5 秒短时缓存以及匿名附近/详情并发单飞合并，在不牺牲写后一致性和不绕过校验事务的前提下满足高并发 P95 目标。
+
+## M10.6 · 应用商店上架与隐私合规
+
+- 客户端通过本地加密存储记录隐私政策同意版本（`PrivacyConsentGate`），在用户确认已满 18 周岁并同意隐私政策之前严格阻断会话自动刷新、极光推送、腾讯云 IM 与崩溃上报的初始化。
+- 客户端崩溃上报采用纯 Dart Sentry Envelope 协议实现（`crash_reporter.dart`），避免引入额外原生插件依赖冲突；未配置 `SENTRY_DSN` 或未同意隐私时保持完全静默，上报前强制脱敏认证令牌、手机号与身份证号。
+- 登录页遵循 App Store 4.8 条款：`WECHAT_LOGIN_ENABLED` 开启时自动同步开启 `APPLE_LOGIN_ENABLED`，保证 iOS 端不会单独出现微信登录而缺少 Sign in with Apple。
+- Android Release 构建通过 Gradle 任务图校验强制要求外部签名配置（`key.properties` 或环境变量），仅在显式开启 `-PuseTestSigning=true` / `ANDROID_ALLOW_TEST_SIGNING=true` 时允许测试签名，防止误发 debug 签名包。

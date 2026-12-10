@@ -103,3 +103,11 @@
 - `pnpm audit --prod` 报告零漏洞，`gitleaks` 扫描全历史零真实密钥泄漏；Flutter 移动端确认无 token 日志、无 TLS 校验绕过且生产包禁用调试与 Mock。
 - 已新增 k6 压测脚本（`loadtest/`）与独立对账脚本（`reconcile-ledger.ts`）。针对首轮 500 并发读 P95 为 341ms 的瓶颈，补充迁移 `0016_read_path_indexes.sql` 四条热点索引、首页短时缓存、匿名读并发单飞合并及技能详情并行查询后，500 并发读 P95 降至 82.18ms（错误率 0%），50 并发下单 P95 为 712.6ms，回调突发与并发选人 100% 通过，压测后钱包与订单对账均为零差异。
 - 全部 124 项后端测试、管理后台生产构建、lint 与格式检查均通过。同规格腾讯云预发环境的正式压测复跑待云资源就绪后执行。
+
+## M10.6 · 应用商店上架准备
+
+- **隐私合规与双端基础能力**：新增首次启动隐私政策与未满 18 周岁限制拦截页（`lib/compliance.dart`）；同意隐私政策前不发起任何网络请求、不恢复会话、不初始化极光推送、腾讯云 IM 与崩溃上报。内置《个人信息收集清单》《第三方 SDK 共享清单》《用户协议》《隐私政策》离线可查页面，登录页与设置页均提供直接入口。
+- **账号注销、版本更新、线下安全与崩溃上报**：App 内「我的 → 账号注销」和「设置 → 账号注销」接入 `POST /account/deletion`（7 天冷静期）与 `DELETE /account/deletion`（冷静期内撤销）；接入 `GET /app/version` 常规更新与不可跳过强制更新弹窗（`lib/version_check.dart`）；线下下单页新增安全提示与必选确认，履约中订单页新增见面安全提示与红色「一键求助（SOS）」按钮（`POST /orders/sos`）；新增 Sentry 兼容协议纯 Dart 崩溃上报器（`lib/crash_reporter.dart`），同意隐私且配置 `SENTRY_DSN` 后启用，并自动脱敏 Token、手机号与身份证号。
+- **iOS 上架配置与实测验收**：新增 `PrivacyInfo.xcprivacy` 并加入 Xcode 资源打包阶段，补齐 `Info.plist` 中文权限用途说明与 `ITSAppUsesNonExemptEncryption=false`；启用微信登录时强制并列展示「通过 Apple 登录」（4.8 合规），全端虚拟币/VIP 无外部支付引导文案（3.1.1 合规）。2026-12-11 在 iPhone 18 Pro（iOS 27.2）模拟器完整跑通「隐私同意 → 注册 → 实名 → 发布技能 → 下单 → 模拟支付 → 接单 → 签到 → 完单 → 确认 → 五星评价 → 令牌轮换 → 账号注销」（验收订单 `o_aebe97caebfb4a228cea95caedc2541b`）；完成无证书 iOS Release `xcodebuild archive`（`Runner.app` 32.6MB 通过 `-validate-for-store` 与 `plutil -lint` 校验）。
+- **Android 签名与多渠道配置**：`build.gradle.kts` 已支持 `key.properties` / `ANDROID_KEYSTORE_*` 环境变量签名（严禁密钥入库，未配置正式密钥且未显式 `-PuseTestSigning=true` 时拒绝构建 Release），配置 `official`、`huawei`、`xiaomi`、`oppo`、`vivo`、`yingyongbao` 6 个渠道 Flavor；`AndroidManifest.xml` 显式关闭明文流量与备份，`MainActivity` 按需申请通知权限并妥善处理拒绝降级。由于本机未安装 Android SDK 与 AVD，Android 模拟器全流程与多渠道测试签名 APK 构建待在安装 Android SDK 的构建机上验收。
+- Flutter 静态分析无警告，13 项单元与组件测试全部通过；审核账号、素材尺寸与提审核查详见 [应用商店提审说明](APP_REVIEW_NOTES.md)。

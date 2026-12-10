@@ -5,8 +5,10 @@ import 'package:flutter_test/flutter_test.dart';
 import 'package:integration_test/integration_test.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:skill_platform/api.dart';
+import 'package:skill_platform/compliance.dart';
 import 'package:skill_platform/main.dart';
 import 'package:skill_platform/refresh_token_store.dart';
+import 'package:skill_platform/version_check.dart';
 
 import '../test/support/synthetic_identity.dart';
 
@@ -21,12 +23,18 @@ void main() {
     final suffix = (100000 + random.nextInt(900000)).toString();
     final buyerStore = SecureRefreshTokenStore(key: 'm8.buyer.$suffix');
     final expertStore = SecureRefreshTokenStore(key: 'm8.expert.$suffix');
+    final consentStore = SecureRefreshTokenStore(key: 'm106.consent.$suffix');
     addTearDown(buyerStore.clear);
     addTearDown(expertStore.clear);
+    addTearDown(consentStore.clear);
 
     ProviderContainer account(RefreshTokenStore store) {
       final container = ProviderContainer(
-        overrides: [refreshTokenStoreProvider.overrideWithValue(store)],
+        overrides: [
+          privacyConsentStoreProvider.overrideWithValue(consentStore),
+          appVersionCheckProvider.overrideWith((ref) async => null),
+          refreshTokenStoreProvider.overrideWithValue(store),
+        ],
       );
       addTearDown(container.dispose);
       return container;
@@ -48,10 +56,13 @@ void main() {
       await settle(tester);
     }
 
-    Future<void> register(ProviderContainer account, String name) async {
+    Future<String> register(ProviderContainer account, String name) async {
       await show(account);
-      final number = (10000000 + random.nextInt(90000000)).toString();
-      await enter(tester, '手机号', '199$number');
+      if (find.text('同意并继续（确认已满 18 周岁）').evaluate().isNotEmpty) {
+        await tap(tester, '同意并继续（确认已满 18 周岁）');
+      }
+      final number = '199${10000000 + random.nextInt(90000000)}';
+      await enter(tester, '手机号', number);
       await tap(tester, '发送验证码');
       await waitFor(tester, find.text('重新发送验证码'));
       await enter(tester, '验证码', '123456');
@@ -67,6 +78,7 @@ void main() {
       await waitFor(tester, find.text('职业资质'));
       await tester.tap(find.byType(BackButton));
       await settle(tester);
+      return number;
     }
 
     await register(expert, '模拟器达人 $suffix');
@@ -81,7 +93,8 @@ void main() {
     await tap(tester, '模拟审核通过');
     await waitFor(tester, find.text('已上架'));
 
-    await register(buyer, '模拟器买家 $suffix');
+    final buyerRegisteredAt = DateTime.now();
+    final buyerPhone = await register(buyer, '模拟器买家 $suffix');
     await tapNav(tester, '首页');
     await tap(tester, '搜索技能或达人');
     await enter(tester, '关键词', skill, submit: true);
@@ -131,7 +144,20 @@ void main() {
     await tapNav(tester, '我的');
     final rotated = await buyerStore.read();
     expect(rotated != null && rotated != original, isTrue);
-    await tap(tester, '退出登录');
+    await tap(tester, '账号注销');
+    await enter(tester, '验证当前绑定手机号', buyerPhone);
+    // Respect the backend 60-second per-phone SMS cooldown between login and deletion codes.
+    final cooldownRemaining =
+        const Duration(seconds: 62) - DateTime.now().difference(buyerRegisteredAt);
+    if (cooldownRemaining > Duration.zero) {
+      await Future<void>.delayed(cooldownRemaining);
+      await settle(tester);
+    }
+    await tap(tester, '发送注销验证码');
+    await waitFor(tester, find.text('重新发送注销验证码'));
+    await enter(tester, '注销短信验证码', '123456');
+    await tap(tester, '确认提交注销申请');
+    await tap(tester, '确认注销');
     await waitFor(tester, find.text('验证码登录'));
     expect(await buyerStore.read(), isNull);
 

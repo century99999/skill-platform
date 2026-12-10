@@ -20,6 +20,7 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
   Record? _quote;
   Record? _quotedInput;
   String? _orderKey;
+  bool _safetyAcknowledged = false;
 
   List<String> get _modes =>
       (widget.skill['service_modes'] as List? ?? ['online'])
@@ -122,6 +123,41 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
               final point = await askPoint(context);
               if (point != null && mounted) _change(() => _point = point);
             }, outlined: true),
+          if (_mode != 'online') ...[
+            const SizedBox(height: 12),
+            Card(
+              color: Theme.of(context).colorScheme.errorContainer,
+              child: Padding(
+                padding: const EdgeInsets.all(12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      '线下服务安全提示',
+                      style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                        color: Theme.of(context).colorScheme.onErrorContainer,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      '线下见面存在人身与财产安全风险：请优先选择明亮公共场所、提前告知亲友行程、切勿脱离平台私下转账。服务过程中如遇异常，请立即使用订单页「一键求助（SOS）」或拨打 110。',
+                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                        color: Theme.of(context).colorScheme.onErrorContainer,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            CheckboxListTile(
+              contentPadding: EdgeInsets.zero,
+              value: _safetyAcknowledged,
+              onChanged: (value) =>
+                  setState(() => _safetyAcknowledged = value == true),
+              title: const Text('我已阅读并知晓线下服务安全提示'),
+            ),
+          ],
           const SizedBox(height: 12),
           SubmitButton('获取报价', () async {
             final input = _input();
@@ -142,6 +178,9 @@ class _CheckoutPageState extends ConsumerState<CheckoutPage> {
               trailing: Text(money(_quote!['total_amount'])),
             ),
             SubmitButton('创建订单', () async {
+              if (_mode != 'online' && !_safetyAcknowledged) {
+                throw const ApiException('请先阅读并勾选线下服务安全提示');
+              }
               final input = _quotedInput;
               if (input == null || !sameInput(input, _input())) {
                 throw const ApiException('请重新获取报价');
@@ -243,6 +282,91 @@ class OrderDetail extends ConsumerWidget {
         ),
         const SizedBox(height: 4),
         Text(str(row, 'order_no')),
+        if (row['service_mode'] != 'online' &&
+            ['paid', 'accepted', 'in_service'].contains(status)) ...[
+          const SizedBox(height: 8),
+          Card(
+            color: Theme.of(context).colorScheme.errorContainer,
+            child: Padding(
+              padding: const EdgeInsets.all(12),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    '线下见面安全提示',
+                    style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                      color: Theme.of(context).colorScheme.onErrorContainer,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    '见面前请核实对方身份信息并向亲友报备行程，拒绝任何私下加价或转账要求。遇紧急情况请直接点击下方一键求助并拨打 110。',
+                    style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                      color: Theme.of(context).colorScheme.onErrorContainer,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        ],
+        if ([
+          'paid',
+          'accepted',
+          'in_service',
+          'pending_confirm',
+        ].contains(status)) ...[
+          const SizedBox(height: 8),
+          FilledButton.icon(
+            style: FilledButton.styleFrom(
+              backgroundColor: Theme.of(context).colorScheme.error,
+              foregroundColor: Theme.of(context).colorScheme.onError,
+            ),
+            icon: const Icon(Icons.sos_outlined),
+            label: const Text('一键求助（SOS）'),
+            onPressed: () async {
+              final confirmed = await showDialog<bool>(
+                context: context,
+                builder: (dialogContext) => AlertDialog(
+                  title: const Text('发起紧急求助（SOS）'),
+                  content: const Text(
+                    '点击确认将立即向平台值班安全客服发送当前订单与位置告警。如正处于紧急人身危险，请同步直接拨打 110 报警。',
+                  ),
+                  actions: [
+                    TextButton(
+                      onPressed: () => Navigator.pop(dialogContext, false),
+                      child: const Text('取消'),
+                    ),
+                    FilledButton(
+                      style: FilledButton.styleFrom(
+                        backgroundColor: Theme.of(
+                          dialogContext,
+                        ).colorScheme.error,
+                      ),
+                      onPressed: () => Navigator.pop(dialogContext, true),
+                      child: const Text('确认一键求助'),
+                    ),
+                  ],
+                ),
+              );
+              if (confirmed != true || !context.mounted) return;
+              try {
+                final point =
+                    await askPoint(context) ?? {'lat': 31.2304, 'lng': 121.4737};
+                await api.post('/orders/sos', {
+                  'order_no': str(row, 'order_no'),
+                  ...point,
+                });
+                if (context.mounted) {
+                  toast(context, '已上报紧急求助，平台安全专员将立即联系您');
+                }
+              } catch (error) {
+                if (context.mounted) toast(context, error);
+              }
+            },
+          ),
+        ],
         const SectionHeading('预约与费用'),
         Card(
           child: Column(

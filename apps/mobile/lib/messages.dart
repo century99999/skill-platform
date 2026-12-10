@@ -10,6 +10,7 @@ import 'package:tencent_cloud_chat_sdk/models/v2_tim_conversation.dart';
 import 'package:tencent_cloud_chat_sdk/models/v2_tim_message.dart';
 
 import 'api.dart';
+import 'compliance.dart';
 import 'widgets.dart';
 
 class _ChatConnection {
@@ -60,6 +61,7 @@ class _ChatConnection {
 
 final _connection = _ChatConnection();
 final _chat = FutureProvider.autoDispose<V2TIMManager?>((ref) async {
+  if (ref.watch(privacyConsentProvider).value != true) return null;
   if (kIsWeb ||
       (defaultTargetPlatform != TargetPlatform.android &&
           defaultTargetPlatform != TargetPlatform.iOS)) {
