@@ -74,3 +74,14 @@ App Store Sales and Trends 日报只有 SKU 汇总，逐笔交易和退款以 Ap
 Android 厂商构建可通过 `JPUSH_ANDROID_VENDORS` 指定要打入的厂商 SDK。小米使用 `XIAOMI_APPID`、`XIAOMI_APPKEY`，vivo 使用 `VIVO_APPID`、`VIVO_APPKEY`，OPPO 使用 `OPPO_APPID`、`OPPO_APPKEY`、`OPPO_APPSECRET`、`OPPO_PUSH_AAR`，荣耀使用 `HONOR_APPID`、`HONOR_PUSH_AAR`。华为使用应用对应的 `android/app/agconnect-services.json`。移动端负责人从厂商控制台申请，构建时注入，真机验收所选通道。[极光厂商集成指南](https://docs.jiguang.cn/jpush/client/Android/android_3rd_guide)
 
 商户开通后，财务按商户控制台显示的获批比例分别设置 `WECHAT_PAY_MAX_SPLIT_BPS`、`ALIPAY_MAX_SPLIT_BPS`，单位为万分比。
+
+## 腾讯云预发和生产部署
+
+| 需要的资源                                | 配置位置及首轮验证起点                                                                                                   | 注入位置                                                                                                    | 提供人           |
+| ----------------------------------------- | ------------------------------------------------------------------------------------------------------------------------ | ----------------------------------------------------------------------------------------------------------- | ---------------- |
+| 两套 CLB、HTTPS 证书及域名                | 腾讯云负载均衡及证书控制台。HTTPS 监听器转发至各环境独立的应用节点                                                       | 各环境域名、`EDGE_BIND_IP`、`EDGE_PORT`、`TRUSTED_CLB_CIDR`                                                 | 运维负责人       |
+| 每套两台 CVM                              | 首轮容量验证以每台 4 vCPU、8 GiB 开始。按预发压测确定正式资源                                                            | GitHub Environment 的 `DEPLOY_HOSTS`、`DEPLOY_SSH_USER`、`DEPLOY_SSH_PRIVATE_KEY`、`DEPLOY_SSH_KNOWN_HOSTS` | 运维负责人       |
+| 各环境独立 PostgreSQL 16/PostGIS 和 Redis | PostgreSQL 首轮容量验证用 4 vCPU、16 GiB，启用自动备份及时间点恢复。Redis 起点 2 GiB，按缓存命中、队列积压和实际流量调整 | `DATABASE_URL`、`REDIS_URL`、独立备份与恢复连接                                                             | 运维负责人       |
+| GHCR 镜像读取授权、生产审核人、备份存储   | GitHub Packages、GitHub Environments、腾讯云备份存储                                                                     | 节点镜像仓库凭证、生产环境 Required reviewers，备份归档访问策略                                             | 项目及运维负责人 |
+
+资源规格为容量验证起点，依项目压测决定正式数量和规格。预发需可以验证等同规格、同网络拓扑的真实部署。[腾讯云 CLB](https://cloud.tencent.com/document/product/214)

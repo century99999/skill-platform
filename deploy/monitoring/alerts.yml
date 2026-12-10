@@ -1,0 +1,52 @@
+groups:
+  - name: skill-platform
+    rules:
+      - alert: SkillApiErrorRate
+        expr: sum(rate(skill_http_requests_total{status=~"5.."}[5m])) / clamp_min(sum(rate(skill_http_requests_total[5m])), 0.01) > 0.02
+        for: 5m
+        labels:
+          severity: page
+        annotations:
+          summary: More than 2% of API requests returned server errors
+      - alert: SkillApiLatency
+        expr: histogram_quantile(0.95, sum by (le) (rate(skill_http_request_duration_seconds_bucket[5m]))) > 0.8
+        for: 10m
+        labels:
+          severity: page
+        annotations:
+          summary: API p95 latency exceeded 800 milliseconds
+      - alert: SkillPaymentCallbackFailures
+        expr: sum by (channel) (increase(skill_payment_callback_failures_total[10m])) > 5
+        for: 2m
+        labels:
+          severity: page
+        annotations:
+          summary: Several payment callbacks were rejected
+      - alert: SkillChannelReconciliationDifference
+        expr: max by (channel) (skill_channel_reconciliation_differences) > 0
+        for: 5m
+        labels:
+          severity: page
+        annotations:
+          summary: A channel statement needs finance review
+      - alert: SkillQueueBacklog
+        expr: max by (queue) (skill_queue_backlog_jobs) > 25
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: A maintenance queue is growing
+      - alert: SkillNodeDiskSpace
+        expr: (node_filesystem_avail_bytes{fstype!~"tmpfs|overlay"} / node_filesystem_size_bytes{fstype!~"tmpfs|overlay"}) < 0.15
+        for: 15m
+        labels:
+          severity: page
+        annotations:
+          summary: Node filesystem free space is below 15%
+      - alert: SkillDatabaseConnections
+        expr: sum by (instance) (pg_stat_activity_count) / on (instance) pg_settings_max_connections > 0.80
+        for: 10m
+        labels:
+          severity: page
+        annotations:
+          summary: PostgreSQL connections exceeded 80% of the configured limit

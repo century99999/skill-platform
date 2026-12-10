@@ -1,0 +1,79 @@
+name: skill-platform-${DEPLOY_ENV:?set staging or production}
+services:
+  api:
+    image: ${API_IMAGE:?set API_IMAGE}
+    restart: unless-stopped
+    env_file:
+      - ${API_ENV_FILE:?set API_ENV_FILE}
+    environment:
+      NODE_ENV: production
+      TRUST_PROXY_HOPS: '1'
+      REQUEST_SIGNING_MODE: required
+    expose: ['3000']
+    networks: [app]
+    stop_grace_period: 75s
+    init: true
+    security_opt: ['no-new-privileges:true']
+
+  gateway:
+    image: ${API_IMAGE:?set API_IMAGE}
+    restart: unless-stopped
+    command: ['node', 'dist/gateway.js']
+    env_file:
+      - ${GATEWAY_ENV_FILE:?set GATEWAY_ENV_FILE}
+    environment:
+      API_UPSTREAM: http://api:3000
+      GATEWAY_PORT: '3001'
+    expose: ['3001']
+    depends_on:
+      api:
+        condition: service_healthy
+    networks: [app]
+    healthcheck:
+      test:
+        [
+          'CMD',
+          'node',
+          '-e',
+          "fetch('http://127.0.0.1:3001/health/live').then(r=>{if(!r.ok)process.exitCode=1},()=>{process.exitCode=1})",
+        ]
+      interval: 10s
+      timeout: 3s
+      start_period: 5s
+      retries: 3
+    stop_grace_period: 60s
+    init: true
+    security_opt: ['no-new-privileges:true']
+
+  admin:
+    image: ${ADMIN_IMAGE:?set ADMIN_IMAGE}
+    restart: unless-stopped
+    expose: ['8080']
+    networks: [app]
+    security_opt: ['no-new-privileges:true']
+
+  nginx:
+    image: nginx:stable-alpine
+    restart: unless-stopped
+    environment:
+      TRUSTED_CLB_CIDR: ${TRUSTED_CLB_CIDR:?configure the trusted CLB source network}
+      NGINX_ENVSUBST_FILTER: '^TRUSTED_CLB_CIDR$'
+    volumes:
+      - ./nginx/default.conf.template:/etc/nginx/templates/default.conf.template:ro
+    ports:
+      - '${EDGE_BIND_IP:?configure the private LAN IP}:${EDGE_PORT:-8080}:8080'
+    depends_on:
+      gateway:
+        condition: service_healthy
+      admin:
+        condition: service_healthy
+    networks: [app]
+    healthcheck:
+      test: ['CMD', 'wget', '-q', '-O', '/dev/null', 'http://127.0.0.1:8080/health/ready']
+      interval: 10s
+      timeout: 4s
+      start_period: 5s
+      retries: 3
+
+networks:
+  app:

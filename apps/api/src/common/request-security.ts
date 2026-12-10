@@ -1,4 +1,5 @@
-import { createHash, createHmac, timingSafeEqual } from 'node:crypto';
+import { timingSafeEqual } from 'node:crypto';
+import { signRequest } from './request-signature';
 import {
   CanActivate,
   ExecutionContext,
@@ -56,11 +57,14 @@ export class RequestSignatureGuard implements CanActivate {
       throw new ApiError(40101, '请求签名无效');
     }
 
-    const body = createHash('sha256')
-      .update(req.rawBody ?? Buffer.alloc(0))
-      .digest('hex');
-    const message = [req.method, req.originalUrl, timestamp, nonce, body].join('\n');
-    const expected = createHmac('sha256', Buffer.from(this.secret, 'hex')).update(message).digest();
+    const expected = signRequest(
+      this.secret,
+      req.method,
+      req.originalUrl,
+      timestamp,
+      nonce,
+      req.rawBody ?? Buffer.alloc(0),
+    );
     if (!timingSafeEqual(expected, Buffer.from(supplied, 'hex'))) {
       throw new ApiError(40101, '请求签名无效');
     }
