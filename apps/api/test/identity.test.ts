@@ -224,12 +224,13 @@ describe('M2 Identity', () => {
     );
   });
 
-  it('publishes the six Identity operations in Swagger', async () => {
+  it('publishes all Identity operations, including the H5 redirect, in Swagger', async () => {
     const document = await api().get('/api/docs-json').expect(200);
     const operations = Object.entries(document.body.paths)
       .filter(([route]) => route.startsWith(path))
       .flatMap(([, value]) => Object.keys(value as object));
-    expect(operations).toHaveLength(6);
+    expect(operations).toHaveLength(7);
+    expect(document.body.paths[`${path}/face/redirect`]).toHaveProperty('get');
     expect(Object.keys(document.body.components.schemas.FaceFinishDto.properties)).toEqual([
       'biz_token',
     ]);

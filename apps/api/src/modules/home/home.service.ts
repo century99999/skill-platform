@@ -256,9 +256,9 @@ export class HomeService {
           Number.isSafeInteger(feeRate.value) &&
           feeRate.value >= 0
         ) {
-          const distance = await this.map.provider.getDrivingMeters(coords, owner);
+          const { meters } = await this.map.provider.getDrivingMeters(coords, owner);
           tripFee = centsForResponse(
-            ((BigInt(distance) * 2n * BigInt(feeRate.value)) / 1000n).toString(),
+            ((BigInt(meters) * 2n * BigInt(feeRate.value)) / 1000n).toString(),
           );
         }
       }

@@ -10,10 +10,13 @@ import { Injectable } from '@nestjs/common';
 import { requiredEnv } from '../common/env';
 import { ApiError } from '../common/http';
 import { providerMode } from './account.providers';
+import { CosStorage } from './cos-storage';
 
 const uploadDuration = 900;
 const maxImageBytes = 10 * 1024 * 1024;
 const permittedImageTypes = ['image/jpeg', 'image/png', 'image/webp', 'image/gif'];
+
+export type UploadPurpose = 'public' | 'qualification';
 
 type UploadCredentials = {
   endpoint: string;
@@ -24,11 +27,13 @@ type UploadCredentials = {
   secret_access_key: string;
   session_token: string;
   expires_at: Date;
+  url_style: 'path_style' | 'virtual_host';
 };
 
 export interface StorageProvider {
-  issueUploadCredentials(userId: string): Promise<UploadCredentials>;
-  checkImage(userId: string, url: string): Promise<void>;
+  issueUploadCredentials(userId: string, purpose?: UploadPurpose): Promise<UploadCredentials>;
+  checkImage(userId: string, url: string, purpose?: UploadPurpose): Promise<string>;
+  privateReadUrl(url: string): string | null;
 }
 
 function statusCode(error: unknown): number | undefined {
@@ -95,6 +100,7 @@ class MinioStorageProvider implements StorageProvider {
       secret_access_key: credentials.SecretAccessKey,
       session_token: credentials.SessionToken,
       expires_at: credentials.Expiration,
+      url_style: 'path_style' as const,
     };
   }
 
@@ -130,6 +136,11 @@ class MinioStorageProvider implements StorageProvider {
       if (statusCode(error) === 404) throw new ApiError(40001, '待审核图片不存在');
       throw error;
     }
+    return url.href;
+  }
+
+  privateReadUrl(url: string) {
+    return url;
   }
 
   private async ensureBucket() {
@@ -151,28 +162,32 @@ class MinioStorageProvider implements StorageProvider {
   }
 }
 
-class CloudStorageProvider implements StorageProvider {
-  async issueUploadCredentials(): Promise<UploadCredentials> {
-    throw new ApiError(50000, '对象存储服务未配置');
-  }
-
-  async checkImage(): Promise<void> {
-    throw new ApiError(50000, '对象存储服务未配置');
-  }
-}
-
 @Injectable()
 export class Storage {
   private readonly provider: StorageProvider =
     providerMode('STORAGE_PROVIDER', 'cloud') === 'mock'
       ? new MinioStorageProvider()
-      : new CloudStorageProvider();
+      : new CosStorage();
 
-  async issueUploadCredentials(userId: string) {
-    return this.provider.issueUploadCredentials(userId);
+  issueUploadCredentials(userId: string, purpose?: UploadPurpose) {
+    return this.provider.issueUploadCredentials(userId, purpose);
   }
 
-  async checkImage(userId: string, url: string) {
-    return this.provider.checkImage(userId, url);
+  checkImage(userId: string, url: string, purpose?: UploadPurpose) {
+    return this.provider.checkImage(userId, url, purpose);
+  }
+
+  async checkQualification(userId: string, url: string) {
+    if (this.provider instanceof CosStorage)
+      await this.provider.checkImage(userId, url, 'qualification');
+  }
+
+  saveIdentityPhoto(verificationId: string, image: Buffer) {
+    if (!(this.provider instanceof CosStorage)) throw new ApiError(50000, '未配置人脸照片私有存储');
+    return this.provider.saveIdentityPhoto(verificationId, image);
+  }
+
+  privateReadUrl(url: string) {
+    return this.provider.privateReadUrl(url);
   }
 }

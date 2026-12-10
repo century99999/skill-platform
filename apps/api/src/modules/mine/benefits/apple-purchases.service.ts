@@ -5,7 +5,7 @@ import type { DB, IapTransactions } from '../../../common/database.generated';
 import { ApiError } from '../../../common/http';
 import { LedgerService } from '../../../common/ledger';
 import { centsForResponse } from '../../../common/money';
-import { SocialProviders } from '../../../providers/social.providers';
+import { SocialProviders, type ApplePurchase } from '../../../providers/social.providers';
 
 type TransactionRow = Selectable<IapTransactions>;
 
@@ -18,7 +18,10 @@ export class ApplePurchases {
   ) {}
 
   async verify(user: string, signed: string) {
-    const purchase = await this.providers.apple.verify(signed, user);
+    return this.record(user, await this.providers.apple.verify(signed, user));
+  }
+
+  private record(user: string, purchase: ApplePurchase) {
     return this.db.transaction().execute(async (tx) => {
       await this.lock(tx, purchase.transactionId);
       await this.lockUser(tx, user);
@@ -51,7 +54,8 @@ export class ApplePurchases {
         .executeTakeFirst();
       const amount = coin ? BigInt(coin.coin_amount) + BigInt(coin.bonus_coin) : 0n;
       if (coin && amount <= 0n) throw new ApiError(40901, '商品虚拟币数无效');
-      const when = new Date();
+      const when = purchase.purchasedAt ?? new Date();
+      const refunded = Boolean(notice || purchase.refunded);
       const expires =
         coin || !vip
           ? null
@@ -65,7 +69,7 @@ export class ApplePurchases {
           original_transaction_id: purchase.originalId,
           product_id: purchase.productId,
           product_type: coin ? 'coin' : 'vip_subscription',
-          status: notice ? 'refunded' : 'verified',
+          status: refunded ? 'refunded' : 'verified',
           purchased_at: when,
           expires_at: expires,
           credited_coins: amount.toString(),
@@ -74,7 +78,7 @@ export class ApplePurchases {
         .returningAll()
         .executeTakeFirstOrThrow();
 
-      if (!notice && coin) {
+      if (!refunded && coin) {
         await this.ledger.post(tx, {
           userId: user,
           account: 'coin',
@@ -83,7 +87,7 @@ export class ApplePurchases {
           bizType: 'iap',
           bizId: saved.id,
         });
-      } else if (!notice && vip) {
+      } else if (!refunded && vip) {
         await this.updateMembership(tx, user);
       }
       return this.present(saved);
@@ -92,6 +96,25 @@ export class ApplePurchases {
 
   async notify(signed: string, raw: Buffer, signature: string) {
     const notice = await this.providers.apple.notice(signed, raw, signature);
+    if (
+      notice.renewal &&
+      notice.renewal.originalTransactionId &&
+      this.providers.apple.boundPurchase
+    ) {
+      const previous = await this.db
+        .selectFrom('iap_transactions')
+        .select('user_id')
+        .where('original_transaction_id', '=', notice.renewal.originalTransactionId)
+        .where('platform', '=', 'ios')
+        .where('product_type', '=', 'vip_subscription')
+        .orderBy('id')
+        .executeTakeFirst();
+      if (previous)
+        await this.record(
+          previous.user_id,
+          this.providers.apple.boundPurchase(notice.renewal, previous.user_id),
+        );
+    }
     if (!notice.refund) return { received: true };
     await this.db.transaction().execute(async (tx) => {
       await this.lock(tx, notice.transactionId);

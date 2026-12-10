@@ -2,7 +2,7 @@ import { createHmac, randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 const load = createRequire(import.meta.url);
 const { createApp } = load('../dist/app.js') as typeof import('../src/app');
@@ -18,6 +18,9 @@ const { DemandService } = load(
 const { DemandStateMachine, assertDemandTransition } = load(
   '../dist/modules/home/demands/demand-state.js',
 ) as typeof import('../src/modules/home/demands/demand-state');
+const { ContentAudit } = load(
+  '../dist/providers/content-audit.provider.js',
+) as typeof import('../src/providers/content-audit.provider');
 const root = '/api/v1';
 type Session = { user_id: string; access_token: string };
 const signed = (actor: Session) => `Bearer ${actor.access_token}`;
@@ -166,6 +169,67 @@ describe('M5 demands, prepayment and privacy', () => {
     }
     return user;
   }
+
+  it('keeps suspicious anonymous demand text for review and charges only after approved retry', async () => {
+    const user = await register();
+    const key = randomUUID();
+    keys.add(hashField('idempotency-key', JSON.stringify([user.user_id, 'create:demand', key])));
+    const theme = `待审核需求-${randomUUID()}`;
+    const body = {
+      category_id: category,
+      theme,
+      service_mode: 'online',
+      meeting_time: new Date(Date.now() + 7200000).toISOString(),
+      budget: 3850,
+      channel: 'balance',
+      city_code: '310100',
+      is_anonymous: true,
+    };
+    const send = () =>
+      api()
+        .post(`${root}/demands`)
+        .set('Authorization', signed(user))
+        .set('Idempotency-Key', key)
+        .send(body);
+    const audit = vi.spyOn(app.get(ContentAudit), 'audit').mockResolvedValue('review');
+    try {
+      const first = await send().expect(422);
+      expect(first.body.code).toBe(46002);
+      await send().expect(422);
+      expect(audit).toHaveBeenCalledTimes(1);
+      const moderation = await db
+        .selectFrom('content_audits')
+        .select(['id', 'biz_id', 'machine_result'])
+        .where('biz_type', '=', 'submission')
+        .where('content_ref', '=', theme)
+        .execute();
+      expect(moderation).toEqual([
+        { id: expect.any(String), biz_id: '0', machine_result: 'review' },
+      ]);
+      expect(
+        await db.selectFrom('payments').select('id').where('user_id', '=', user.user_id).execute(),
+      ).toEqual([]);
+      await db
+        .updateTable('content_audits')
+        .set({ manual_result: 'pass' })
+        .where('id', '=', moderation[0]!.id)
+        .execute();
+      const accepted = await send().expect(201);
+      const replay = await send().expect(201);
+      expect(replay.body.data.id).toBe(accepted.body.data.id);
+      expect(audit).toHaveBeenCalledTimes(1);
+      expect(
+        await db.selectFrom('payments').select('id').where('user_id', '=', user.user_id).execute(),
+      ).toHaveLength(1);
+    } finally {
+      audit.mockRestore();
+      await db
+        .deleteFrom('content_audits')
+        .where('biz_type', '=', 'submission')
+        .where('content_ref', '=', theme)
+        .execute();
+    }
+  });
 
   async function publish(user: Session, extra: object = {}) {
     const key = randomUUID();

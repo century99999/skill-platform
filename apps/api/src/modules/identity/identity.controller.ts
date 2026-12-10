@@ -2,8 +2,10 @@ import {
   Body,
   Controller,
   Get,
+  Header,
   HttpCode,
   Post,
+  Query,
   RawBodyRequest,
   Req,
   UseGuards,
@@ -60,13 +62,24 @@ export class IdentityController {
     return this.identity.finish(body.biz_token);
   }
 
+  @Get('face/redirect')
+  @Header('Cache-Control', 'no-store')
+  @Header('Referrer-Policy', 'no-referrer')
+  @ProviderCallback()
+  async redirect(@Query('state') state: unknown) {
+    await this.identity.redirect(state);
+    return { message: '请返回 App 查看核验状态' };
+  }
+
   @Post('certifications')
+  @Header('Cache-Control', 'no-store')
   @RequireVerified()
   submit(@CurrentActor() user: Actor, @Body() body: CertificationDto) {
     return this.identity.submitCertification(user.sub, body);
   }
 
   @Get('certifications')
+  @Header('Cache-Control', 'no-store')
   @ApiBearerAuth()
   @UseGuards(JwtAuthGuard)
   certifications(@CurrentActor() user: Actor) {

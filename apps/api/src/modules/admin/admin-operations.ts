@@ -4,6 +4,7 @@ import { Database } from '../../common/database';
 import { decryptField } from '../../common/field-crypto';
 import { ApiError } from '../../common/http';
 import { makePage, readCursor } from '../../common/pagination';
+import { Storage } from '../../providers/storage.provider';
 import { SkillService } from '../mine/skill.service';
 import { AdminAudit, type AdminActor } from './admin-audit';
 import type { AdminListDto, AdminModerationDto, AdminReportDto } from './admin.dto';
@@ -24,6 +25,7 @@ export class AdminOperations {
     private readonly db: Database,
     private readonly audit: AdminAudit,
     private readonly skills: SkillService,
+    private readonly storage: Storage,
   ) {}
 
   async moderation(page: AdminListDto) {
@@ -42,7 +44,16 @@ export class AdminOperations {
       .limit(limit + 1)
       .execute();
     return makePage(
-      rows.map((row) => ({ ...row, sort_key: row.id })),
+      rows.map((row) => ({
+        ...row,
+        content_ref:
+          row.content_type === 'image' &&
+          (row.biz_type === 'certification' || row.biz_type === 'upload')
+            ? (this.storage.privateReadUrl(row.content_ref) ??
+              (row.biz_type === 'certification' ? '' : row.content_ref))
+            : row.content_ref,
+        sort_key: row.id,
+      })),
       limit,
       scope,
     );

@@ -12,6 +12,7 @@
     "db:types": "kysely-codegen --dialect postgres --env-file ../../.env --include-pattern 'public.*' --exclude-pattern 'public.{geography_columns,geometry_columns,spatial_ref_sys}' --out-file src/common/database.generated.ts"
   },
   "dependencies": {
+    "@apple/app-store-server-library": "^3.1.0",
     "@aws-sdk/client-s3": "^3.1183.0",
     "@aws-sdk/client-sts": "^3.1183.0",
     "@nestjs/common": "^11.1.9",
@@ -21,10 +22,12 @@
     "@nestjs/swagger": "^11.2.3",
     "@prometheus-io/client": "^0.16.1",
     "@sentry/node": "^10.78.0",
+    "alipay-sdk": "4.14.0",
     "bullmq": "^5.81.6",
     "class-transformer": "^0.5.1",
     "class-validator": "^0.14.3",
     "dotenv": "^17.2.3",
+    "fflate": "0.8.3",
     "helmet": "^8.3.0",
     "ioredis": "^5.8.2",
     "kysely": "^0.28.8",

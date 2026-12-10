@@ -11,10 +11,14 @@ import { TrafficGuard, TrafficModule } from './common/traffic';
 import { AdminModule } from './modules/admin/admin.module';
 import { AccountModule } from './modules/account/account.module';
 import { ConfigModule } from './modules/config/config.module';
+import { ChannelReconciliationModule } from './modules/home/channel-reconciliation';
+import { ExternalFundsModule } from './modules/home/external-funds';
 import { HomeModule } from './modules/home/home.module';
 import { MineModule } from './modules/mine/mine.module';
 import { IdentityModule } from './modules/identity/identity.module';
 import { AccountJobs } from './jobs/account-jobs';
+import { PushJobs } from './jobs/push-jobs';
+import { ProvidersModule } from './providers/providers.module';
 import { OrderJobs } from './jobs/order-jobs';
 import { DemandModule } from './modules/home/demands/demand.module';
 import { OrderModule } from './modules/home/orders/order.module';
@@ -53,6 +57,7 @@ class HealthController {
 @Module({
   imports: [
     DatabaseModule,
+    ProvidersModule,
     RedisModule,
     TelemetryModule,
     TrafficModule,
@@ -62,6 +67,8 @@ class HealthController {
     ConfigModule,
     IdentityModule,
     HomeModule,
+    ExternalFundsModule,
+    ChannelReconciliationModule,
     MineModule,
     OrderModule,
     DemandModule,
@@ -72,6 +79,7 @@ class HealthController {
   providers: [
     AccountJobs,
     OrderJobs,
+    PushJobs,
     { provide: APP_GUARD, useExisting: TrafficGuard },
     { provide: APP_GUARD, useClass: RequestSignatureGuard },
   ],

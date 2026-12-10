@@ -1,4 +1,15 @@
-import { Body, Controller, Delete, Get, HttpCode, Post, Put, Req, UseGuards } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Delete,
+  Get,
+  Header,
+  HttpCode,
+  Post,
+  Put,
+  Req,
+  UseGuards,
+} from '@nestjs/common';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { CurrentActor, JwtAuthGuard } from '../../common/auth';
 import { ApiError, type Actor, type ApiRequest } from '../../common/http';
@@ -69,11 +80,18 @@ export class AuthController {
     return this.account.loginOAuth('wechat', body.code, body, device(req));
   }
 
+  @Post('login/apple/nonce')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  appleNonce() {
+    return this.account.appleNonce();
+  }
+
   @Post('login/apple')
   @HttpCode(200)
   @UseGuards(DeviceRiskGuard)
   loginApple(@Body() body: AppleLoginDto, @Req() req: ApiRequest) {
-    return this.account.loginOAuth('apple', body.identity_token, body, device(req));
+    return this.account.loginOAuth('apple', body.identity_token, body, device(req), body.nonce);
   }
 
   @Post('refresh')

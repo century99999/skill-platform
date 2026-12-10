@@ -529,7 +529,7 @@ describe('M1 Account and Config', () => {
         item.tags?.some((tag) => ['Account', 'Config'].includes(tag)),
       ),
     );
-    expect(accountAndConfigPaths).toHaveLength(21);
+    expect(accountAndConfigPaths).toHaveLength(22);
     expect(spec.body.paths[`${prefix}/account/deletion`]).toMatchObject({
       post: expect.any(Object),
       delete: expect.any(Object),

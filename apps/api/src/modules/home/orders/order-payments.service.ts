@@ -5,9 +5,10 @@ import type { DB } from '../../../common/database.generated';
 import { ApiError } from '../../../common/http';
 import { IdempotencyService } from '../../../common/idempotency';
 import { LedgerService } from '../../../common/ledger';
-import { centsForResponse } from '../../../common/money';
+import { basisPoints, centsForResponse } from '../../../common/money';
 import {
   PaymentGateway,
+  type ExternalChannel,
   type GatewayNotice,
   type PaymentChannel,
 } from '../../../providers/payment.provider';
@@ -34,9 +35,11 @@ export class OrderPayments {
       const order = await this.lockOrder(tx, id);
       if (order.buyer_id !== userId) throw new ApiError(40302, '只有下单人可以付款');
       assertTransition(order.status, 'paid');
-      await this.paymentWindow(tx, order);
+      const expiry = await this.paymentWindow(tx, order);
       const amount = BigInt(order.total_amount);
       const channel = amount === 0n ? 'balance' : method;
+      this.records.checkSplitLimit(channel, amount, basisPoints(order.platform_fee_rate));
+      await this.records.recipient(tx, channel, order.expert_id);
       const existing = await tx
         .selectFrom('payments')
         .selectAll()
@@ -49,7 +52,14 @@ export class OrderPayments {
         throw new ApiError(40901, '本订单已有其他支付方式的待支付记录');
       const payment =
         existing ??
-        (await this.records.create(tx, { type: 'order', id }, userId, channel, order.total_amount));
+        (await this.records.create(
+          tx,
+          { type: 'order', id },
+          userId,
+          channel,
+          order.total_amount,
+          expiry,
+        ));
 
       if (payment.channel === 'balance') {
         const saved = await this.succeed(tx, order, payment, payment.payment_no, userId);
@@ -73,12 +83,13 @@ export class OrderPayments {
     await this.gateway.provider.verifyNotification(channel, raw, signature);
     const payment = await this.db
       .selectFrom('payments')
-      .select(['id', 'channel', 'biz_id', 'biz_type'])
+      .select(['id', 'channel', 'biz_id', 'biz_type', 'channel_mode'])
       .where('payment_no', '=', body.payment_no)
       .executeTakeFirst();
     if (
       !payment ||
       payment.channel !== channel ||
+      payment.channel_mode !== 'mock' ||
       !['order', 'demand'].includes(payment.biz_type)
     ) {
       throw new ApiError(40001, '支付记录无效');
@@ -86,6 +97,75 @@ export class OrderPayments {
     return payment.biz_type === 'demand'
       ? this.demands.paymentCallback(payment.biz_id, payment.id, body.trade_no)
       : this.applyCallback(payment.id, payment.biz_id, body.trade_no);
+  }
+
+  async channelNotice(channel: ExternalChannel, raw: Buffer, headers: Headers) {
+    const provider = this.gateway.provider;
+    const notice =
+      channel === 'wechat'
+        ? provider.wechat?.decodeNotice(raw, headers)
+        : provider.alipay?.decodeNotice(raw);
+    if (!notice) throw new ApiError(40101, '渠道支付回调不可用');
+    if (notice.kind === 'ignored') return;
+
+    const payment = await this.db
+      .selectFrom('payments')
+      .selectAll()
+      .where('payment_no', '=', notice.paymentNo)
+      .executeTakeFirst();
+    if (
+      !payment ||
+      payment.channel !== channel ||
+      payment.channel_mode !== 'live' ||
+      (payment.biz_type !== 'order' && payment.biz_type !== 'demand') ||
+      BigInt(payment.amount) !== notice.total ||
+      (payment.channel_trade_no && payment.channel_trade_no !== notice.transactionId)
+    ) {
+      throw new ApiError(40901, '支付渠道、流水或金额无效');
+    }
+    if (notice.kind === 'payment') {
+      if (payment.biz_type === 'demand') {
+        await this.demands.paymentCallback(
+          payment.biz_id,
+          payment.id,
+          notice.transactionId,
+          notice.paidAt,
+        );
+      } else {
+        await this.applyCallback(payment.id, payment.biz_id, notice.transactionId, notice.paidAt);
+      }
+      return;
+    }
+
+    await this.db.transaction().execute(async (tx) => {
+      const local = await tx
+        .selectFrom('refunds')
+        .select(['payment_id', 'amount', 'channel_refund_no'])
+        .where('refund_no', '=', notice.refundNo)
+        .executeTakeFirst();
+      if (
+        local &&
+        (local.payment_id !== payment.id ||
+          (notice.kind === 'refund' &&
+            (BigInt(local.amount) !== notice.refund ||
+              (local.channel_refund_no !== null && local.channel_refund_no !== notice.refundId))))
+      ) {
+        throw new ApiError(40901, '退款流水或金额无效');
+      }
+      await tx
+        .insertInto('external_refund_notices')
+        .values({
+          channel,
+          payment_id: payment.id,
+          refund_no: notice.refundNo,
+          channel_trade_no: notice.transactionId,
+          amount: notice.kind === 'refund' ? notice.refund.toString() : null,
+          channel_refund_no: notice.kind === 'refund' ? notice.refundId : null,
+          state: notice.kind === 'refund' ? notice.state : 'query',
+        })
+        .onConflict((conflict) => conflict.columns(['channel', 'refund_no', 'state']).doNothing())
+        .execute();
+    });
   }
 
   async devSucceed(userId: string, id: string) {
@@ -98,6 +178,7 @@ export class OrderPayments {
     if (
       !payment ||
       payment.user_id !== userId ||
+      payment.channel_mode !== 'mock' ||
       payment.channel === 'balance' ||
       !['order', 'demand'].includes(payment.biz_type)
     ) {
@@ -114,15 +195,15 @@ export class OrderPayments {
   }
 
   async refund(tx: Transaction<DB>, order: Order, amount: bigint, reason: string | undefined) {
-    if (amount <= 0n) return;
+    if (amount <= 0n) return true;
     const payment = await this.settledPayment(tx, order);
-    await this.records.refund(tx, payment, { type: 'order', id: order.id }, amount, reason);
+    return this.records.refund(tx, payment, { type: 'order', id: order.id }, amount, reason);
   }
 
   async settle(tx: Transaction<DB>, order: Order, income: bigint, fee: bigint) {
-    if (income === 0n && fee === 0n) return;
+    if (income === 0n && fee === 0n) return true;
     const payment = await this.settledPayment(tx, order);
-    if (payment.channel === 'balance' || this.gateway.provider.mock) {
+    if (payment.channel_mode !== 'live') {
       if (income > 0n) {
         await this.ledger.post(tx, {
           userId: order.expert_id,
@@ -134,18 +215,30 @@ export class OrderPayments {
         });
       }
     } else {
-      await this.gateway.provider.split({
-        ...this.records.external(payment),
-        orderId: order.id,
-        expertId: order.expert_id,
-        expertIncome: income,
-        platformFee: fee,
-      });
+      const channel = this.records.external(payment).channel;
+      const receiver =
+        income > 0n ? await this.records.recipient(tx, channel, order.expert_id) : undefined;
+      await tx
+        .insertInto('external_payment_operations')
+        .values({
+          operation_no: `s_order_${order.id}`,
+          payment_id: payment.id,
+          kind: 'split',
+          order_id: order.id,
+          expert_amount: income.toString(),
+          platform_amount: fee.toString(),
+          receiver_type: receiver?.account_type,
+          receiver_enc: receiver?.account_enc,
+        })
+        .onConflict((conflict) => conflict.column('operation_no').doNothing())
+        .execute();
+      return false;
     }
     await this.ledger.postPlatformIncome(tx, order.id, fee);
+    return true;
   }
 
-  private async applyCallback(paymentId: string, orderId: string, tradeNo: string) {
+  private async applyCallback(paymentId: string, orderId: string, tradeNo: string, paidAt?: Date) {
     return this.db.transaction().execute(async (tx) => {
       const order = await this.lockOrder(tx, orderId);
       const payment = await tx
@@ -154,7 +247,31 @@ export class OrderPayments {
         .where('id', '=', paymentId)
         .forUpdate()
         .executeTakeFirstOrThrow();
-      return this.succeed(tx, order, payment, tradeNo);
+      if (
+        paidAt &&
+        payment.status !== 'succeeded' &&
+        (order.status !== 'pending_payment' ||
+          payment.status !== 'created' ||
+          !payment.expires_at ||
+          paidAt > payment.expires_at)
+      ) {
+        if (payment.amount !== order.total_amount) throw new ApiError(40901, '支付金额不一致');
+        const business = { type: 'order', id: order.id } as const;
+        const captured = await this.records.succeed(tx, payment, business, tradeNo, paidAt, true);
+        await this.records.refund(
+          tx,
+          captured,
+          business,
+          BigInt(captured.amount),
+          '已关闭或超时的订单付款',
+        );
+        return {
+          payment_id: captured.id,
+          payment_no: captured.payment_no,
+          status: captured.status,
+        };
+      }
+      return this.succeed(tx, order, payment, tradeNo, undefined, paidAt);
     });
   }
 
@@ -164,6 +281,7 @@ export class OrderPayments {
     payment: Payment,
     tradeNo: string,
     actor?: string,
+    paidAt?: Date,
   ) {
     const result = { payment_id: payment.id, payment_no: payment.payment_no, status: 'succeeded' };
     if (payment.status === 'succeeded') {
@@ -171,11 +289,11 @@ export class OrderPayments {
       return result;
     }
     assertTransition(order.status, 'paid');
-    await this.paymentWindow(tx, order);
+    if (!paidAt) await this.paymentWindow(tx, order);
     if (payment.status !== 'created' || payment.amount !== order.total_amount) {
       throw new ApiError(40901, '支付状态或金额不一致');
     }
-    const now = new Date();
+    const now = paidAt ?? new Date();
     await this.records.succeed(tx, payment, { type: 'order', id: order.id }, tradeNo, now);
     await tx
       .updateTable('user_coupons')
@@ -196,9 +314,9 @@ export class OrderPayments {
 
   private async paymentWindow(tx: Transaction<DB>, order: Order) {
     const minutes = await integerSetting(tx, 'order_payment_timeout_minutes', 15);
-    if (order.created_at.getTime() + minutes * 60000 <= Date.now()) {
-      throw new ApiError(40901, '订单已超过付款时限');
-    }
+    const expires = new Date(+order.created_at + minutes * 60000);
+    if (+expires <= Date.now()) throw new ApiError(40901, '订单已超过付款时限');
+    return expires;
   }
 
   private async lockOrder(tx: Transaction<DB>, id: string) {

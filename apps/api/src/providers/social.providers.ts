@@ -3,18 +3,29 @@ import { Injectable } from '@nestjs/common';
 import { ApiError } from '../common/http';
 import { verifyMockSignature } from '../common/provider-signature';
 import { providerMode } from './account.providers';
+import type { JWSTransactionDecodedPayload } from '@apple/app-store-server-library';
+import { AppStoreIap } from './apple-iap';
+import { TencentIm } from './tencent-im';
 
 export type ApplePurchase = {
   transactionId: string;
   productId: string;
   originalId: string | null;
   expiresAt: Date | null;
+  purchasedAt?: Date;
+  refunded?: boolean;
 };
-type AppleNotice = { transactionId: string; refund: boolean };
+export type AppleNotice = {
+  transactionId: string;
+  refund: boolean;
+  renewal?: JWSTransactionDecodedPayload;
+};
 
 export interface AppleIapProvider {
   verify(signed: string, userId: string): Promise<ApplePurchase>;
   notice(signed: string, raw: Buffer, signature: string): Promise<AppleNotice>;
+  boundPurchase?(transaction: JWSTransactionDecodedPayload, userId: string): ApplePurchase;
+  recentNotices?(from: Date, to: Date): Promise<string[]>;
 }
 
 function mockJson(signed: string): Record<string, unknown> {
@@ -57,18 +68,15 @@ class MockAppleIap implements AppleIapProvider {
   }
 }
 
-class RealAppleIap implements AppleIapProvider {
-  async verify(): Promise<ApplePurchase> {
-    throw new ApiError(50000, 'Apple 内购服务未配置');
-  }
-  async notice(): Promise<AppleNotice> {
-    throw new ApiError(50000, 'Apple 内购服务未配置');
-  }
-}
-
 export interface ImProvider {
-  sign(userId: string): Promise<{ user_sig: string; expires_in: number }>;
+  sign(userId: string): Promise<{ user_sig: string; expires_in: number; sdk_app_id?: number }>;
   verifyCallback(raw: Buffer, signature: string): Promise<void>;
+  readTencentCallback?(
+    query: Record<string, unknown>,
+    body: unknown,
+  ):
+    | { type: 'before'; from_id: string; to_id: string; text: string }
+    | { type: 'after'; from_id: string; to_id: string; key: string; sent: boolean };
 }
 
 class MockIm implements ImProvider {
@@ -80,23 +88,12 @@ class MockIm implements ImProvider {
   }
 }
 
-class RealIm implements ImProvider {
-  async sign(): Promise<never> {
-    throw new ApiError(50000, 'IM 服务未配置');
-  }
-  async verifyCallback(): Promise<void> {
-    throw new ApiError(50000, 'IM 服务未配置');
-  }
-}
-
 @Injectable()
 export class SocialProviders {
   readonly apple: AppleIapProvider =
     providerMode('APPLE_IAP_PROVIDER', 'real', 'apple') === 'mock'
       ? new MockAppleIap()
-      : new RealAppleIap();
+      : new AppStoreIap();
   readonly im: ImProvider =
-    providerMode('IM_PROVIDER', 'real', 'tencent', 'netease') === 'mock'
-      ? new MockIm()
-      : new RealIm();
+    providerMode('IM_PROVIDER', 'real', 'tencent') === 'mock' ? new MockIm() : new TencentIm();
 }

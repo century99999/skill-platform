@@ -4,9 +4,11 @@ import type { Response } from 'express';
 import { Counter, Gauge, Histogram, Registry } from '@prometheus-io/client';
 import { AccountJobs } from '../jobs/account-jobs';
 import { OrderJobs } from '../jobs/order-jobs';
+import { Database } from './database';
 import type { ApiRequest } from './http';
 
-const paymentCallback = /^\/api\/v1\/payments\/notify\/(wechat|alipay)\/?$/;
+const paymentCallback =
+  /^\/api\/v1\/payments\/(?:notify\/(wechat|alipay)|(wechat|alipay)\/notify)\/?$/;
 const localAddress =
   /^(?:127\.|10\.|192\.168\.|172\.(?:1[6-9]|2\d|3[01])\.|::1$|f[cd][0-9a-f]{2}:)/i;
 
@@ -39,11 +41,22 @@ export class ApiMetrics {
     registers: [this.registry],
   });
 
+  private readonly channelDifferences = new Gauge({
+    name: 'skill_channel_reconciliation_differences',
+    help: 'Unresolved differences in the most recent statement for each payment channel',
+    labelNames: ['channel'] as const,
+    registers: [this.registry],
+  });
+
+  reconciled(channel: string, differences: number) {
+    this.channelDifferences.set({ channel }, differences);
+  }
+
   observe(request: ApiRequest, route: string, status: number, milliseconds: number) {
     this.requests.inc({ method: request.method, route, status: String(status) });
     this.timings.observe({ method: request.method, route }, milliseconds / 1000);
     const callback = paymentCallback.exec(request.path);
-    if (callback && status >= 400) this.failures.inc({ channel: callback[1] });
+    if (callback && status >= 400) this.failures.inc({ channel: callback[1] ?? callback[2] });
   }
 
   waiting(queue: string, count: number) {
@@ -57,6 +70,7 @@ export class MetricsController {
     private readonly metrics: ApiMetrics,
     private readonly account: AccountJobs,
     private readonly order: OrderJobs,
+    private readonly db: Database,
   ) {}
 
   @Get()
@@ -77,6 +91,14 @@ export class MetricsController {
       const result = counts[index];
       this.metrics.waiting(name, result.status === 'fulfilled' ? result.value : NaN);
     }
+    const latest = await this.db
+      .selectFrom('channel_reconciliation_runs')
+      .distinctOn('channel')
+      .select(['channel', 'differences'])
+      .orderBy('channel')
+      .orderBy('report_day', 'desc')
+      .execute();
+    for (const row of latest) this.metrics.reconciled(row.channel, row.differences);
     res
       .set('Cache-Control', 'no-store')
       .type(this.metrics.registry.contentType)

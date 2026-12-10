@@ -82,14 +82,21 @@ export class AccountService {
     return tokens;
   }
 
+  async appleNonce() {
+    const nonce = randomBytes(32).toString('hex');
+    await this.redis.set(`oauth:apple:nonce:${nonce}`, '1', 'EX', 300);
+    return { nonce, expires_in: 300 };
+  }
+
   async loginOAuth(
     provider: OAuthProviderName,
     proof: string | undefined,
     binding: Binding,
     deviceId?: string,
+    nonce?: string,
   ) {
     if (binding.bind_token) {
-      if (proof !== undefined || !binding.phone || !binding.sms_code) {
+      if (proof !== undefined || nonce !== undefined || !binding.phone || !binding.sms_code) {
         throw new ApiError(40001, '绑定手机需要绑定凭证、手机号和验证码');
       }
       return this.bindOAuth(
@@ -104,7 +111,11 @@ export class AccountService {
       throw new ApiError(40001, '请提供第三方登录凭证');
     }
 
-    const external = await this.providers.oauth.identify(provider, proof);
+    const external = await this.providers.oauth.identify(provider, proof, nonce);
+    if (provider === 'apple' && process.env.OAUTH_PROVIDER === 'real') {
+      if (!nonce || !(await this.redis.getdel(`oauth:apple:nonce:${nonce}`)))
+        throw new ApiError(40101, 'Apple 登录请求已失效');
+    }
     const openId = hashField(`oauth:${provider}`, external);
     const link = await this.db
       .selectFrom('user_oauth')
@@ -164,14 +175,13 @@ export class AccountService {
     if (!nickname || (body.birthday && body.birthday > today)) {
       throw new ApiError(40001, '昵称或出生日期无效');
     }
-    if ((await this.contentAudit.audit('text', nickname)) !== 'pass') {
-      throw new ApiError(46002, '昵称审核未通过');
-    }
-    if (body.avatar_url && (await this.contentAudit.audit('image', body.avatar_url)) !== 'pass') {
-      throw new ApiError(46002, '头像审核未通过');
-    }
-
-    await this.db.transaction().execute(async (tx) => {
+    const pending = await this.db.transaction().execute(async (tx) => {
+      const context = { scope: 'init_profile', user: actor.sub };
+      const pendingNickname = await this.contentAudit.submission(tx, context, 'text', nickname);
+      const pendingAvatar = body.avatar_url
+        ? await this.contentAudit.submission(tx, context, 'image', body.avatar_url)
+        : undefined;
+      if (pendingNickname || pendingAvatar) return pendingNickname ?? pendingAvatar;
       const user = await tx
         .updateTable('users')
         .set({
@@ -190,6 +200,7 @@ export class AccountService {
       if (!user) throw new ApiError(40901, '资料已初始化或当前状态无法修改');
       await awardGradeTask(tx, actor.sub, 'complete_profile', 'profile');
     });
+    if (pending) throw pending;
     return this.me(actor);
   }
 

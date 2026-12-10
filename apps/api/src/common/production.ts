@@ -7,12 +7,75 @@ const providerModes: Record<string, readonly string[]> = {
   DEVICE_RISK_PROVIDER: ['tencent'],
   STORAGE_PROVIDER: ['cloud'],
   CONTENT_AUDIT_PROVIDER: ['tencent'],
-  FACE_VERIFY_PROVIDER: ['tencent', 'aliyun'],
-  MAP_PROVIDER: ['tencent', 'amap'],
-  IM_PROVIDER: ['real', 'tencent', 'netease'],
+  FACE_VERIFY_PROVIDER: ['tencent'],
+  MAP_PROVIDER: ['tencent'],
+  IM_PROVIDER: ['real', 'tencent'],
   PUSH_PROVIDER: ['real'],
   PAYMENT_PROVIDER: ['real'],
   APPLE_IAP_PROVIDER: ['real', 'apple'],
+};
+
+const providerConfiguration: Record<string, readonly string[]> = {
+  STORAGE_PROVIDER: [
+    'TENCENT_CLOUD_SECRET_ID',
+    'TENCENT_CLOUD_SECRET_KEY',
+    'COS_REGION',
+    'COS_PUBLIC_BUCKET',
+    'COS_PRIVATE_BUCKET',
+  ],
+  SMS_PROVIDER: [
+    'TENCENT_CLOUD_SECRET_ID',
+    'TENCENT_CLOUD_SECRET_KEY',
+    'TENCENT_SMS_REGION',
+    'TENCENT_SMS_SDK_APP_ID',
+    'TENCENT_SMS_SIGN_NAME',
+    'TENCENT_SMS_TEMPLATE_ID',
+  ],
+  CONTENT_AUDIT_PROVIDER: [
+    'TENCENT_CLOUD_SECRET_ID',
+    'TENCENT_CLOUD_SECRET_KEY',
+    'TENCENT_MODERATION_REGION',
+  ],
+  MAP_PROVIDER: ['TENCENT_MAP_API_KEY'],
+  OAUTH_PROVIDER: ['WECHAT_LOGIN_APP_ID', 'WECHAT_LOGIN_APP_SECRET', 'APPLE_LOGIN_AUDIENCES'],
+  DEVICE_RISK_PROVIDER: [
+    'TENCENT_CLOUD_SECRET_ID',
+    'TENCENT_CLOUD_SECRET_KEY',
+    'TENCENT_CAPTCHA_APP_ID',
+    'TENCENT_CAPTCHA_APP_SECRET',
+  ],
+  APPLE_IAP_PROVIDER: [
+    'APPLE_IAP_ENVIRONMENT',
+    'APPLE_IAP_BUNDLE_ID',
+    'APPLE_IAP_ROOT_CERTIFICATES',
+    'APPLE_IAP_API_KEY_ID',
+    'APPLE_IAP_ISSUER_ID',
+    'APPLE_IAP_API_PRIVATE_KEY',
+  ],
+  PAYMENT_PROVIDER: [
+    'WECHAT_PAY_APP_ID',
+    'WECHAT_PAY_MERCHANT_ID',
+    'WECHAT_PAY_MERCHANT_SERIAL',
+    'WECHAT_PAY_PRIVATE_KEY',
+    'WECHAT_PAY_PLATFORM_KEYS',
+    'WECHAT_PAY_API_V3_KEY',
+    'WECHAT_PAY_NOTIFY_URL',
+    'WECHAT_PAY_MAX_SPLIT_BPS',
+    'ALIPAY_APP_ID',
+    'ALIPAY_SELLER_ID',
+    'ALIPAY_PRIVATE_KEY',
+    'ALIPAY_PLATFORM_PUBLIC_KEY',
+    'ALIPAY_NOTIFY_URL',
+    'ALIPAY_ENVIRONMENT',
+    'ALIPAY_MAX_SPLIT_BPS',
+  ],
+  IM_PROVIDER: ['TENCENT_IM_SDK_APP_ID', 'TENCENT_IM_SIGNING_KEY', 'TENCENT_IM_CALLBACK_TOKEN'],
+  PUSH_PROVIDER: [
+    'JPUSH_APP_KEY',
+    'JPUSH_MASTER_SECRET',
+    'JPUSH_APNS_PRODUCTION',
+    'JPUSH_SUPPORT_ALIASES',
+  ],
 };
 
 export class StartupConfigError extends Error {
@@ -43,6 +106,69 @@ export function validateProduction(env = process.env) {
     else if (!modes.includes(env[key]) && !issues.has(`${key} cannot use mock`)) {
       issues.add(`${key} has an unsupported mode`);
     }
+  }
+
+  for (const [mode, names] of Object.entries(providerConfiguration)) {
+    if (!providerModes[mode].includes(env[mode] ?? '')) continue;
+    for (const name of names) {
+      if (!env[name]?.trim()) issues.add(`${name} is required`);
+    }
+  }
+  if (providerModes.APPLE_IAP_PROVIDER.includes(env.APPLE_IAP_PROVIDER ?? '')) {
+    if (!['sandbox', 'production'].includes(env.APPLE_IAP_ENVIRONMENT ?? ''))
+      issues.add('APPLE_IAP_ENVIRONMENT must be sandbox or production');
+    if (env.APPLE_IAP_ENVIRONMENT === 'production') {
+      for (const name of [
+        'APPLE_IAP_APPLE_ID',
+        'APPLE_REPORTS_ISSUER_ID',
+        'APPLE_REPORTS_KEY_ID',
+        'APPLE_REPORTS_PRIVATE_KEY',
+        'APPLE_REPORTS_VENDOR_NUMBER',
+      ]) {
+        if (!env[name]?.trim()) issues.add(`${name} is required`);
+      }
+    }
+  }
+  if (env.PAYMENT_PROVIDER === 'real') {
+    for (const key of ['WECHAT_PAY_MAX_SPLIT_BPS', 'ALIPAY_MAX_SPLIT_BPS']) {
+      const value = env[key] ?? '';
+      if (!/^[1-9]\d{0,4}$/.test(value) || Number(value) > 10000)
+        issues.add(`${key} must be a value from 1 to 10000 basis points`);
+    }
+    if (Buffer.byteLength(env.WECHAT_PAY_API_V3_KEY ?? '') !== 32)
+      issues.add('WECHAT_PAY_API_V3_KEY must contain 32 bytes');
+    if (!['sandbox', 'production'].includes(env.ALIPAY_ENVIRONMENT ?? ''))
+      issues.add('ALIPAY_ENVIRONMENT must be sandbox or production');
+    for (const [key, channel] of [
+      ['WECHAT_PAY_NOTIFY_URL', 'wechat'],
+      ['ALIPAY_NOTIFY_URL', 'alipay'],
+    ]) {
+      const url = urlUses(env[key], ['https:']);
+      if (
+        !url ||
+        url.username ||
+        url.password ||
+        url.search ||
+        url.hash ||
+        !url.pathname.endsWith(`/payments/${channel}/notify`)
+      )
+        issues.add(`${key} must be an HTTPS channel callback URL`);
+    }
+  }
+  if (env.FACE_VERIFY_PROVIDER === 'tencent') {
+    const callback = urlUses(env.TENCENT_FACE_REDIRECT_URL, ['https:']);
+    if (
+      !callback ||
+      callback.username ||
+      callback.password ||
+      callback.search ||
+      callback.hash ||
+      !callback.pathname.endsWith('/identity/face/redirect')
+    )
+      issues.add('TENCENT_FACE_REDIRECT_URL must be an HTTPS face callback URL');
+    if (!env.TENCENT_FACE_RULE_ID?.trim()) issues.add('TENCENT_FACE_RULE_ID is required');
+    if (!/^[0-9a-f]{64}$/i.test(env.FACE_CALLBACK_SECRET ?? ''))
+      issues.add('FACE_CALLBACK_SECRET requires a 32-byte hexadecimal secret');
   }
 
   if (!urlUses(env.DATABASE_URL, ['postgres:', 'postgresql:']))

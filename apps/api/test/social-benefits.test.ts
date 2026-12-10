@@ -531,13 +531,14 @@ describe('M6 social, coins and benefits', () => {
     );
     await api().get(`${root}/grade/privileges`).expect(200);
   });
-  it('publishes all 32 social, benefits and IM operations in Swagger', async () => {
+  it('publishes the social, benefits and IM operations in Swagger', async () => {
     const swagger = await api().get('/api/docs-json').expect(200);
     const operations = Object.values(swagger.body.paths)
       .flatMap((path) => Object.values(path as Record<string, { tags?: string[] }>))
       .filter((operation) =>
         operation.tags?.some((name) => ['Benefits', 'Social', 'IM'].includes(name)),
       );
-    expect(operations).toHaveLength(32);
+    expect(operations).toHaveLength(35);
+    expect(swagger.body.paths[`${root}/im/tencent/callback`]).toHaveProperty('post');
   });
 });

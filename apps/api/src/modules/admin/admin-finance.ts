@@ -118,9 +118,9 @@ export class AdminFinance {
         dto.outcome === 'refund' ? BigInt(order.total_amount) : BigInt(dto.refund_amount ?? 0);
       let settled;
       if (dto.outcome === 'refund') {
-        await this.payments.refund(tx, order, amount, reason);
+        const refunded = await this.payments.refund(tx, order, amount, reason);
         settled = presentOrder(
-          await this.states.transition(tx, order, 'refunded', {
+          await this.states.transition(tx, order, refunded ? 'refunded' : 'refunding', {
             actorId: actor.id,
             note: '后台仲裁全额退款',
             event: { kind: 'arbitration_refund', refund: amount },
@@ -195,11 +195,77 @@ export class AdminFinance {
   }
 
   async reconciliation(limit: number, orderId?: string) {
-    const [orders, discrepancies] = await Promise.all([
-      this.ledger.reconcileOrders(orderId, limit),
-      this.ledger.reconcile(),
-    ]);
-    return { orders, discrepancies };
+    const [orders, discrepancies, channelRuns, channelDifferences, manualOperations] =
+      await Promise.all([
+        this.ledger.reconcileOrders(orderId, limit),
+        this.ledger.reconcile(),
+        this.db
+          .selectFrom('channel_reconciliation_runs')
+          .select([
+            'channel',
+            'status',
+            'report_rows',
+            'differences',
+            'checked_at',
+            sql<string>`report_day::text`.as('report_day'),
+          ])
+          .orderBy('report_day', 'desc')
+          .orderBy('channel')
+          .limit(limit)
+          .execute(),
+        this.db
+          .selectFrom('channel_reconciliation_differences')
+          .select([
+            'channel',
+            'kind',
+            'reference',
+            'reason',
+            'local_value',
+            'provider_value',
+            sql<string>`report_day::text`.as('report_day'),
+          ])
+          .orderBy('report_day', 'desc')
+          .orderBy('channel')
+          .orderBy('reference')
+          .limit(limit)
+          .execute(),
+        this.db
+          .selectFrom('external_payment_operations')
+          .select(['operation_no', 'kind', 'order_id', 'attempts', 'status', 'created_at'])
+          .where('status', '=', 'manual')
+          .orderBy('created_at', 'desc')
+          .limit(limit)
+          .execute(),
+      ]);
+    return {
+      orders,
+      discrepancies,
+      channel_runs: channelRuns,
+      channel_differences: channelDifferences,
+      manual_operations: manualOperations,
+    };
+  }
+
+  retryOperation(actor: AdminActor, number: string) {
+    if (!/^[rs]_(?:order|demand)_[1-9]\d{0,18}$/.test(number))
+      throw new ApiError(40001, '渠道操作编号无效');
+    return this.audit.run(
+      actor,
+      'retry_external_funds',
+      'payment_operation',
+      number,
+      async (tx) => {
+        const changed = await tx
+          .updateTable('external_payment_operations')
+          .set({ status: 'pending', attempts: 0, next_attempt_at: new Date() })
+          .where('operation_no', '=', number)
+          .where('status', '=', 'manual')
+          .returning('operation_no')
+          .executeTakeFirst();
+        if (!changed) throw new ApiError(40901, '该渠道操作无需人工重试');
+        return changed;
+      },
+    );
   }
 
   async iap(page: AdminListDto) {

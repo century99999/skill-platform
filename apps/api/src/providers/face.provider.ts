@@ -2,18 +2,23 @@ import { createHmac, randomBytes, timingSafeEqual } from 'node:crypto';
 import { Injectable } from '@nestjs/common';
 import { ApiError } from '../common/http';
 import { providerMode } from './account.providers';
+import { TencentFaceVerification } from './tencent-face';
 
 type FaceVendor = 'tencent_faceid' | 'aliyun_cloudauth';
-type FaceResult =
+export type FaceResult =
   | { status: 'pending' }
-  | { status: 'passed'; livenessScore?: string }
+  | { status: 'passed'; livenessScore?: string; photo?: Buffer }
   | { status: 'failed'; reason: string };
 
 export interface FaceVerifyProvider {
   readonly vendor: FaceVendor;
-  start(input: { realName: string; idCard: string }): Promise<{ bizToken: string }>;
-  queryResult(input: { bizToken: string; realName: string }): Promise<FaceResult>;
+  start(input: {
+    realName: string;
+    idCard: string;
+  }): Promise<{ bizToken: string; launchUrl?: string; callbackState?: string }>;
+  queryResult(input: { bizToken: string; realName: string; idCard: string }): Promise<FaceResult>;
   verifyCallback(body: Buffer, signature: string): Promise<void>;
+  verifyRedirect?(state: unknown): string;
 }
 
 class MockFaceVerifyProvider implements FaceVerifyProvider {
@@ -63,7 +68,7 @@ export class FaceVerification {
   readonly provider: FaceVerifyProvider =
     providerMode('FACE_VERIFY_PROVIDER', 'tencent', 'aliyun') === 'mock'
       ? new MockFaceVerifyProvider()
-      : new CloudFaceVerifyProvider(
-          process.env.FACE_VERIFY_PROVIDER === 'aliyun' ? 'aliyun_cloudauth' : 'tencent_faceid',
-        );
+      : process.env.FACE_VERIFY_PROVIDER === 'aliyun'
+        ? new CloudFaceVerifyProvider('aliyun_cloudauth')
+        : new TencentFaceVerification();
 }

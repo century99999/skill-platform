@@ -7,6 +7,8 @@ import { ApiError } from '../../../common/http';
 import { IdempotencyService } from '../../../common/idempotency';
 import { basisPoints, centsForResponse } from '../../../common/money';
 import { allowInteraction } from '../../../common/relationships';
+import type { PaymentChannel } from '../../../providers/payment.provider';
+import { enqueuePush } from '../../../providers/push.provider';
 import { ContentAudit } from '../../../providers/content-audit.provider';
 import { point, readCoordinates } from '../geo';
 import { integerSetting, setting } from '../orders/checkout.service';
@@ -59,11 +61,13 @@ export class DemandService {
       const theme = body.theme.trim();
       const description = body.description?.trim();
       if (!theme) throw new ApiError(40001, '请输入需求主题');
-      if (
-        (await this.audit.audit('text', [theme, description].filter(Boolean).join('\n'))) !== 'pass'
-      ) {
-        throw new ApiError(46002, '需求内容未通过审核');
-      }
+      const pending = await this.audit.submission(
+        tx,
+        { scope: 'publish_demand', user: userId },
+        'text',
+        [theme, description].filter(Boolean).join('\n'),
+      );
+      if (pending) return pending;
       const hours = await integerSetting(tx, 'demand_expire_hours', 72);
       let demand = await tx
         .insertInto('demands')
@@ -85,12 +89,20 @@ export class DemandService {
         })
         .returningAll()
         .executeTakeFirstOrThrow();
+      const paymentMinutes = await integerSetting(tx, 'order_payment_timeout_minutes', 15);
+      const channel = body.channel ?? 'wechat';
+      this.payments.checkSplitLimit(
+        channel,
+        BigInt(demand.budget),
+        basisPoints(await setting(tx, 'platform_fee_rate')),
+      );
       let payment = await this.payments.create(
         tx,
         this.business(demand),
         userId,
-        body.channel ?? 'wechat',
+        channel,
         demand.budget,
+        new Date(Math.min(+demand.expires_at, +demand.created_at + paymentMinutes * 60000)),
       );
       if (payment.channel === 'balance') {
         ({ demand, payment } = await this.prepay(tx, demand, payment, payment.payment_no, now));
@@ -102,7 +114,7 @@ export class DemandService {
     });
   }
 
-  async paymentCallback(id: string, paymentId: string, tradeNo: string) {
+  async paymentCallback(id: string, paymentId: string, tradeNo: string, paidAt?: Date) {
     return this.db.transaction().execute(async (tx) => {
       const demand = await this.lock(tx, id);
       const payment = await tx
@@ -116,7 +128,36 @@ export class DemandService {
       if (payment.status === 'succeeded') {
         if (payment.channel_trade_no !== tradeNo) throw new ApiError(40901, '支付流水冲突');
       } else {
-        await this.prepay(tx, demand, payment, tradeNo, new Date());
+        const now = new Date();
+        const business = this.business(demand);
+        if (
+          paidAt &&
+          (demand.status !== 'pending_payment' ||
+            payment.status !== 'created' ||
+            !payment.expires_at ||
+            paidAt > payment.expires_at ||
+            demand.expires_at <= now)
+        ) {
+          const captured = await this.payments.succeed(
+            tx,
+            payment,
+            business,
+            tradeNo,
+            paidAt,
+            true,
+          );
+          await this.payments.refund(
+            tx,
+            captured,
+            business,
+            BigInt(captured.amount),
+            '已关闭或超时的预付',
+          );
+          if (demand.status === 'pending_payment')
+            await this.states.transition(tx, demand, 'closed', '预付超时');
+        } else {
+          await this.prepay(tx, demand, payment, tradeNo, paidAt ?? now);
+        }
       }
       return { payment_id: payment.id, payment_no: payment.payment_no, status: 'succeeded' };
     });
@@ -142,8 +183,10 @@ export class DemandService {
       await allowInteraction(tx, user, application.expert_id);
       await this.requireExpert(tx, application.expert_id, demand.category_id);
       const payment = await this.settled(tx, demand);
+      await this.payments.recipient(tx, payment.channel as PaymentChannel, application.expert_id);
       const now = new Date();
       const fee = basisPoints(await setting(tx, 'platform_fee_rate'));
+      this.payments.checkSplitLimit(payment.channel as PaymentChannel, BigInt(payment.amount), fee);
       const order = await tx
         .insertInto('orders')
         .values({
@@ -303,8 +346,8 @@ export class DemandService {
     });
   }
 
-  apply(user: string, id: string, body: ApplyDemandDto) {
-    return this.db.transaction().execute(async (tx) => {
+  async apply(user: string, id: string, body: ApplyDemandDto) {
+    const result = await this.db.transaction().execute(async (tx) => {
       const demand = await this.lock(tx, id);
       this.ensureOpen(demand);
       if (demand.publisher_id === user) throw new ApiError(40302, '不能报名自己的需求');
@@ -312,8 +355,15 @@ export class DemandService {
       await allowInteraction(tx, user, demand.publisher_id);
       await this.requireExpert(tx, user, demand.category_id);
       const message = body.message?.trim();
-      if (message && (await this.audit.audit('text', message)) !== 'pass')
-        throw new ApiError(46002, '报名留言未通过审核');
+      if (message) {
+        const pending = await this.audit.submission(
+          tx,
+          { scope: 'apply_demand', user, target: id },
+          'text',
+          message,
+        );
+        if (pending) return pending;
+      }
       const values = {
         message,
         quote: body.quote === undefined || body.quote === null ? null : String(body.quote),
@@ -335,8 +385,16 @@ export class DemandService {
         .set((eb) => ({ apply_count: eb('apply_count', '+', 1) }))
         .where('id', '=', id)
         .execute();
+      await enqueuePush(
+        tx,
+        `demand-application:${application.id}:${application.created_at.toISOString()}`,
+        demand.publisher_id,
+        'demand_application',
+      );
       return presentApplication(application);
     });
+    if (result instanceof ApiError) throw result;
+    return result;
   }
 
   withdraw(user: string, id: string) {

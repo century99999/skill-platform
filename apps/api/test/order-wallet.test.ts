@@ -2,7 +2,7 @@ import { createHmac, randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 
 const load = createRequire(import.meta.url);
 const { createApp } = load('../dist/app.js') as typeof import('../src/app');
@@ -21,6 +21,12 @@ const { OrdersService } = load(
 const { WalletService } = load(
   '../dist/modules/mine/wallet/wallet.service.js',
 ) as typeof import('../src/modules/mine/wallet/wallet.service');
+const { ExternalFunds } = load(
+  '../dist/modules/home/external-funds.js',
+) as typeof import('../src/modules/home/external-funds');
+const { PaymentGateway } = load(
+  '../dist/providers/payment.provider.js',
+) as typeof import('../src/providers/payment.provider');
 const root = '/api/v1';
 type Session = { user_id: string; access_token: string };
 
@@ -104,6 +110,15 @@ describe('M4 Orders, Payments and Wallet', () => {
       await db.transaction().execute(async (tx) => {
         const orders = tx.selectFrom('orders').select('id').where('buyer_id', 'in', userIds);
         const payments = tx.selectFrom('payments').select('id').where('user_id', 'in', userIds);
+        await tx
+          .deleteFrom('external_refund_notices')
+          .where('payment_id', 'in', payments)
+          .execute();
+        await tx
+          .deleteFrom('external_payment_operations')
+          .where('payment_id', 'in', payments)
+          .execute();
+        await tx.deleteFrom('merchant_recipients').where('user_id', 'in', userIds).execute();
         await tx.deleteFrom('refunds').where('payment_id', 'in', payments).execute();
         await tx.deleteFrom('payments').where('user_id', 'in', userIds).execute();
         await tx.deleteFrom('reviews').where('order_id', 'in', orders).execute();
@@ -585,12 +600,99 @@ describe('M4 Orders, Payments and Wallet', () => {
     expect(await ledger.reconcile()).toEqual([]);
   });
 
+  it('keeps an out-of-order refund and processes it exactly once after a verified payment', async () => {
+    const { buyer, expert, skill } = await fixture(2200);
+    const order = await place(buyer, incoming(skill));
+    const gateway = app.get(PaymentGateway);
+    const original = gateway.provider;
+    const decodeNotice = vi.fn();
+    const attemptRefund = vi.fn();
+    const transport = { decodeNotice, queryRefund: attemptRefund };
+    const provider = {
+      ...original,
+      mock: false,
+      wechat: transport,
+      create: vi.fn(async () => ({ prepayid: 'fixture' })),
+    };
+    Object.defineProperty(gateway, 'provider', { value: provider });
+    const splitLimit = process.env.WECHAT_PAY_MAX_SPLIT_BPS;
+    process.env.WECHAT_PAY_MAX_SPLIT_BPS = '10000';
+    await db
+      .insertInto('merchant_recipients')
+      .values({
+        user_id: expert.user_id,
+        channel: 'wechat',
+        account_type: 'MERCHANT_ID',
+        account_enc: encryptField('1900010001'),
+        validated_at: new Date(),
+      })
+      .execute();
+    try {
+      const result = await pay(buyer, order.id, 'wechat').expect(200);
+      const no = result.body.data.payment_no as string;
+      const requestNotice = () =>
+        api().post(`${root}/payments/wechat/notify`).send({ fixture: true });
+      const payment = {
+        kind: 'payment',
+        paymentNo: no,
+        transactionId: 'fixture-verified-transaction',
+        total: 2200n,
+        paidAt: new Date(),
+      };
+      decodeNotice.mockReturnValue({
+        ...payment,
+        kind: 'refund',
+        refundNo: `r_order_${order.id}`,
+        refundId: 'fixture-verified-refund',
+        refund: 2200n,
+        state: 'succeeded',
+      });
+      await requestNotice().expect(204);
+      await requestNotice().expect(204);
+      expect(
+        await db
+          .selectFrom('external_refund_notices')
+          .selectAll()
+          .where('refund_no', '=', `r_order_${order.id}`)
+          .execute(),
+      ).toHaveLength(1);
+      decodeNotice.mockReturnValue({ ...payment, total: 2199n });
+      await requestNotice().expect(409);
+      decodeNotice.mockReturnValue(payment);
+      await requestNotice().expect(204);
+      await requestNotice().expect(204);
+
+      const cancelled = await orderAction(buyer, order.id, 'cancel').expect(200);
+      expect(cancelled.body.data.status).toBe('refunding');
+      expect(await ledger.reconcileOrders(order.id)).toMatchObject([
+        { paid: '2200', held: '2200', refunded: '0', consistent: true },
+      ]);
+      await app.get(ExternalFunds).runDue();
+      await app.get(ExternalFunds).runDue();
+      expect(attemptRefund).not.toHaveBeenCalled();
+      expect(await ledger.reconcileOrders(order.id)).toMatchObject([
+        {
+          status: 'refunded',
+          paid: '2200',
+          held: '0',
+          refunded: '2200',
+          consistent: true,
+        },
+      ]);
+    } finally {
+      Object.defineProperty(gateway, 'provider', { value: original });
+      if (splitLimit === undefined) delete process.env.WECHAT_PAY_MAX_SPLIT_BPS;
+      else process.env.WECHAT_PAY_MAX_SPLIT_BPS = splitLimit;
+    }
+  });
+
   it('publishes order, payment and wallet operations and omits the simulated callback in test mode', async () => {
     const spec = await api().get('/api/docs-json').expect(200);
     const operations = Object.values(spec.body.paths)
       .flatMap((entry) => Object.values(entry as Record<string, { tags?: string[] }>))
       .filter((item) => item.tags?.some((tag) => ['Orders', 'Payments', 'Wallet'].includes(tag)));
-    expect(operations).toHaveLength(21);
+    expect(operations).toHaveLength(22);
+    expect(spec.body.paths[`${root}/payments/{channel}/notify`]).toHaveProperty('post');
     await api().post('/dev/payments/1/succeed').expect(404);
   });
 });

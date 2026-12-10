@@ -5,19 +5,22 @@ import type { DB, IdentityVerifications } from '../../common/database.generated'
 import { decryptField, encryptField, hashField } from '../../common/field-crypto';
 import { ApiError } from '../../common/http';
 import { FaceVerification } from '../../providers/face.provider';
+import { Storage } from '../../providers/storage.provider';
 import { requireAdultCard } from './id-card';
 import type { CertificationDto, FaceStartDto } from './identity.dto';
 
 const sessionSeconds = 20 * 60;
 type Verification = Selectable<IdentityVerifications>;
 type FinalResult =
-  { status: 'passed'; livenessScore?: string } | { status: 'failed' | 'expired'; reason: string };
+  | { status: 'passed'; livenessScore?: string; photo?: Buffer }
+  | { status: 'failed' | 'expired'; reason: string };
 
 @Injectable()
 export class IdentityService {
   constructor(
     private readonly db: Database,
     private readonly face: FaceVerification,
+    private readonly storage: Storage,
   ) {}
 
   async status(userId: string) {
@@ -46,7 +49,10 @@ export class IdentityService {
     const qualifications = certifications.filter(({ cert_type }) => cert_type === 'qualification');
     return {
       real_name: { status: faceStatus, verified_at: verification?.verified_at ?? null },
-      face: { status: faceStatus },
+      face: {
+        status: faceStatus,
+        launch_supported: this.face.provider.verifyRedirect !== undefined,
+      },
       zhima_credit: {
         status:
           certifications.find(({ cert_type }) => cert_type === 'zhima_credit')?.status ??
@@ -76,7 +82,10 @@ export class IdentityService {
         .executeTakeFirst();
       if (verified) throw new ApiError(40901, '本账号已完成实名认证');
 
-      const { bizToken } = await this.face.provider.start({ realName, idCard });
+      const { bizToken, launchUrl, callbackState } = await this.face.provider.start({
+        realName,
+        idCard,
+      });
       await tx
         .insertInto('identity_verifications')
         .values({
@@ -86,18 +95,34 @@ export class IdentityService {
           id_card_hash: hash,
           provider: this.face.provider.vendor,
           biz_token: bizToken,
+          callback_state: callbackState ?? null,
         })
         .execute();
-      return { biz_token: bizToken, expires_in: sessionSeconds };
+      return {
+        biz_token: bizToken,
+        expires_in: sessionSeconds,
+        ...(launchUrl ? { launch_url: launchUrl } : {}),
+      };
     });
   }
 
   async finish(bizToken: string, userId?: string) {
-    let query = this.db
-      .selectFrom('identity_verifications')
-      .selectAll()
-      .where('biz_token', '=', bizToken);
-    if (userId) query = query.where('user_id', '=', userId);
+    return this.complete({ bizToken, userId });
+  }
+
+  async redirect(state: unknown) {
+    const callbackState = this.face.provider.verifyRedirect?.(state);
+    if (!callbackState) throw new ApiError(40101, '人脸回跳签名无效');
+    return this.complete({ callbackState });
+  }
+
+  private async complete(input: { bizToken: string; userId?: string } | { callbackState: string }) {
+    let query = this.db.selectFrom('identity_verifications').selectAll();
+    if ('callbackState' in input) query = query.where('callback_state', '=', input.callbackState);
+    else {
+      query = query.where('biz_token', '=', input.bizToken);
+      if (input.userId) query = query.where('user_id', '=', input.userId);
+    }
     const current = await query.executeTakeFirst();
     if (!current) throw new ApiError(40001, '核验凭证无效');
     if (current.status !== 'pending') return this.toResult(current);
@@ -109,8 +134,9 @@ export class IdentityService {
       if (current.provider !== this.face.provider.vendor)
         throw new ApiError(40901, '请重新发起核验');
       const reported = await this.face.provider.queryResult({
-        bizToken,
+        bizToken: current.biz_token,
         realName: decryptField(current.real_name_enc),
+        idCard: decryptField(current.id_card_enc),
       });
       if (reported.status === 'pending') return this.toResult(current);
       result = reported;
@@ -128,10 +154,15 @@ export class IdentityService {
 
       const outcome =
         result.status === 'passed' ? await this.checkUniqueness(tx, previous, result) : result;
+      const photoRef =
+        outcome.status === 'passed' && outcome.photo
+          ? await this.storage.saveIdentityPhoto(current.id, outcome.photo)
+          : null;
       const saved = await tx
         .updateTable('identity_verifications')
         .set({
           status: outcome.status,
+          face_photo_ref: photoRef,
           verified_at: outcome.status === 'passed' ? new Date() : null,
           liveness_score: outcome.status === 'passed' ? (outcome.livenessScore ?? null) : null,
           fail_reason: outcome.status !== 'passed' ? outcome.reason : null,
@@ -164,6 +195,7 @@ export class IdentityService {
   async submitCertification(userId: string, body: CertificationDto) {
     const title = body.title.trim();
     if (!title) throw new ApiError(40001, '请输入资质名称');
+    await this.storage.checkQualification(userId, body.proof_url);
     return this.db.transaction().execute(async (tx) => {
       await this.lockActiveUser(tx, userId);
       const certification = await tx
@@ -189,12 +221,12 @@ export class IdentityService {
           machine_result: 'review',
         })
         .execute();
-      return certification;
+      return this.signQualification(certification);
     });
   }
 
   async certifications(userId: string) {
-    return this.db
+    const rows = await this.db
       .selectFrom('user_certifications')
       .select(['id', 'cert_type', 'title', 'status', 'proof_url', 'expires_at', 'created_at'])
       .where('user_id', '=', userId)
@@ -202,6 +234,11 @@ export class IdentityService {
       .orderBy('created_at', 'desc')
       .orderBy('id', 'desc')
       .execute();
+    return rows.map((row) => this.signQualification(row));
+  }
+
+  private signQualification<T extends { proof_url: string | null }>(row: T) {
+    return { ...row, proof_url: row.proof_url ? this.storage.privateReadUrl(row.proof_url) : null };
   }
 
   private async lockActiveUser(tx: Transaction<DB>, userId: string) {

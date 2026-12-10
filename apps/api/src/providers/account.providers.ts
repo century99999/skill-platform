@@ -1,6 +1,9 @@
 import { randomInt } from 'node:crypto';
 import { Injectable, Logger } from '@nestjs/common';
 import { ApiError } from '../common/http';
+import { requiredEnv } from '../common/env';
+import { LiveOAuthProvider } from './oauth-live';
+import { TencentApi } from './tencent-api';
 
 export type OAuthProviderName = 'wechat' | 'apple';
 
@@ -10,11 +13,11 @@ export interface SmsProvider {
 }
 
 export interface OAuthProvider {
-  identify(provider: OAuthProviderName, proof: string): Promise<string>;
+  identify(provider: OAuthProviderName, proof: string, expectedNonce?: string): Promise<string>;
 }
 
 export interface DeviceRiskProvider {
-  verify(token: string | undefined): Promise<void>;
+  verify(token: string | undefined, ip: string): Promise<void>;
 }
 
 class MockSmsProvider implements SmsProvider {
@@ -29,13 +32,55 @@ class MockSmsProvider implements SmsProvider {
   }
 }
 
-class TencentSmsProvider implements SmsProvider {
+type SmsSettings = { region: string; appId: string; signName: string; templateId: string };
+
+function smsSettings(): SmsSettings {
+  return {
+    region: requiredEnv('TENCENT_SMS_REGION'),
+    appId: requiredEnv('TENCENT_SMS_SDK_APP_ID'),
+    signName: requiredEnv('TENCENT_SMS_SIGN_NAME'),
+    templateId: requiredEnv('TENCENT_SMS_TEMPLATE_ID'),
+  };
+}
+
+export class TencentSmsProvider implements SmsProvider {
+  constructor(
+    private readonly config = smsSettings(),
+    private readonly api = new TencentApi(),
+  ) {}
+
   createCode() {
     return randomInt(100000, 1000000).toString();
   }
 
-  async send() {
-    throw new ApiError(50000, '短信服务未配置');
+  async send(phone: string, code: string) {
+    try {
+      const number = `+86${phone}`;
+      const { SendStatusSet: statuses } = await this.api.call<{
+        SendStatusSet?: Array<{ Code?: string; PhoneNumber?: string }>;
+      }>({
+        service: 'sms',
+        action: 'SendSms',
+        version: '2021-01-11',
+        region: this.config.region,
+        body: {
+          PhoneNumberSet: [number],
+          SmsSdkAppId: this.config.appId,
+          SignName: this.config.signName,
+          TemplateId: this.config.templateId,
+          TemplateParamSet: [code],
+        },
+      });
+      if (
+        !Array.isArray(statuses) ||
+        statuses.length !== 1 ||
+        statuses[0]?.Code !== 'Ok' ||
+        statuses[0].PhoneNumber !== number
+      )
+        throw new Error('Unexpected SMS response');
+    } catch {
+      throw new ApiError(50000, '验证码暂时发送失败，请稍后重试');
+    }
   }
 }
 
@@ -48,12 +93,6 @@ class MockOAuthProvider implements OAuthProvider {
   }
 }
 
-class RealOAuthProvider implements OAuthProvider {
-  async identify(): Promise<string> {
-    throw new ApiError(50000, '第三方登录服务未配置');
-  }
-}
-
 class MockDeviceRiskProvider implements DeviceRiskProvider {
   async verify(token: string | undefined) {
     if (token && token !== 'mock-safe') {
@@ -62,9 +101,35 @@ class MockDeviceRiskProvider implements DeviceRiskProvider {
   }
 }
 
-class TencentDeviceRiskProvider implements DeviceRiskProvider {
-  async verify() {
-    throw new ApiError(50000, '设备风控服务未配置');
+export class TencentDeviceRiskProvider implements DeviceRiskProvider {
+  constructor(
+    private readonly appId = requiredEnv('TENCENT_CAPTCHA_APP_ID'),
+    private readonly appSecret = requiredEnv('TENCENT_CAPTCHA_APP_SECRET'),
+    private readonly api = new TencentApi(),
+  ) {}
+
+  async verify(token: string | undefined, ip: string) {
+    const match = token && /^([A-Za-z0-9_-]{10,1024})\.([A-Za-z0-9_-]{1,128})$/.exec(token);
+    if (!match) throw new ApiError(40302, '请先完成安全验证');
+    let result: { CaptchaCode?: number };
+    try {
+      result = await this.api.call({
+        service: 'captcha',
+        action: 'DescribeCaptchaResult',
+        version: '2019-07-22',
+        body: {
+          CaptchaType: 9,
+          Ticket: match[1],
+          Randstr: match[2],
+          UserIp: ip.replace(/^::ffff:/, ''),
+          CaptchaAppId: Number(this.appId),
+          AppSecretKey: this.appSecret,
+        },
+      });
+    } catch {
+      throw new ApiError(50000, '安全验证暂不可用');
+    }
+    if (result.CaptchaCode !== 1) throw new ApiError(40302, '验证已失效，请重新完成安全验证');
   }
 }
 
@@ -86,7 +151,7 @@ export class AccountProviders {
   readonly oauth: OAuthProvider =
     providerMode('OAUTH_PROVIDER', 'real') === 'mock'
       ? new MockOAuthProvider()
-      : new RealOAuthProvider();
+      : new LiveOAuthProvider();
 
   readonly deviceRisk: DeviceRiskProvider =
     providerMode('DEVICE_RISK_PROVIDER', 'tencent') === 'mock'

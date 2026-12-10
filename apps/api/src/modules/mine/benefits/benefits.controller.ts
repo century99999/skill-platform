@@ -2,6 +2,7 @@ import {
   Body,
   Controller,
   Get,
+  Header,
   HttpCode,
   Post,
   Query,
@@ -13,6 +14,7 @@ import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { CurrentActor, JwtAuthGuard } from '../../../common/auth';
 import type { Actor, ApiRequest } from '../../../common/http';
 import { ProviderCallback } from '../../../common/request-security';
+import { appleAccountToken } from '../../../providers/apple-iap';
 import { PageDto } from '../../home/home.dto';
 import { WalletService } from '../wallet/wallet.service';
 import { ApplePurchases } from './apple-purchases.service';
@@ -37,6 +39,14 @@ export class BenefitsController {
   @Get('coins/products')
   products(@Query() query: CoinProductsDto) {
     return this.service.coinProducts(query.platform ?? 'ios');
+  }
+
+  @Get('iap/apple/account-token')
+  @Header('Cache-Control', 'no-store')
+  @ApiBearerAuth()
+  @UseGuards(JwtAuthGuard)
+  accountToken(@CurrentActor() actor: Actor) {
+    return { app_account_token: appleAccountToken(actor.sub) };
   }
 
   @Post('iap/apple/verify')

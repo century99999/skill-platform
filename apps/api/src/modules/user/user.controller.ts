@@ -12,12 +12,15 @@ import {
   Query,
   RawBodyRequest,
   Req,
+  Res,
   UseGuards,
 } from '@nestjs/common';
+import type { Response } from 'express';
 import { ApiBearerAuth, ApiHeader, ApiTags } from '@nestjs/swagger';
 import { CurrentActor, JwtAuthGuard, OptionalJwtGuard } from '../../common/auth';
 import type { Actor, ApiRequest } from '../../common/http';
 import { DeviceRiskGuard, ProviderCallback } from '../../common/request-security';
+import { PushNotifications } from '../../providers/push.provider';
 import { EntityIdDto, PageDto } from '../home/home.dto';
 import { ContactService } from './contact.service';
 import { ImService } from './im.service';
@@ -140,6 +143,7 @@ export class SocialListsController {
   constructor(
     private readonly users: UserService,
     private readonly lists: SocialLists,
+    private readonly push: PushNotifications,
   ) {}
 
   @Get('following')
@@ -177,6 +181,12 @@ export class SocialListsController {
     return this.users.settings(viewer.sub);
   }
 
+  @Get('push')
+  @Header('Cache-Control', 'no-store')
+  pushSettings(@CurrentActor() viewer: Actor) {
+    return this.push.provider?.deviceSettings(viewer.sub) ?? null;
+  }
+
   @Put('settings')
   updateSettings(@CurrentActor() viewer: Actor, @Body() dto: SettingsDto) {
     return this.users.updateSettings(viewer.sub, dto);
@@ -194,6 +204,16 @@ export class ImController {
   @UseGuards(JwtAuthGuard)
   async sign(@CurrentActor() viewer: Actor) {
     return { user_id: viewer.sub, ...(await this.im.sign(viewer.sub)) };
+  }
+
+  @Post('tencent/callback')
+  @ProviderCallback()
+  async tencentCallback(
+    @Body() body: unknown,
+    @Query() query: Record<string, unknown>,
+    @Res() response: Response,
+  ) {
+    response.status(200).json(await this.im.tencentCallback(query, body));
   }
 
   @Post('callback')

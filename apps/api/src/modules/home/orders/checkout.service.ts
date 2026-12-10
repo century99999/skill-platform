@@ -31,6 +31,7 @@ export type Checkout = {
   unit: bigint;
   subtotal: bigint;
   trip: bigint;
+  tripDistanceFallback: boolean;
   discount: bigint;
   total: bigint;
   rate: string;
@@ -54,6 +55,7 @@ export class CheckoutService {
       quantity: body.quantity,
       subtotal: parts(quote.subtotal),
       trip_fee: parts(quote.trip),
+      trip_distance_fallback: quote.tripDistanceFallback,
       coupon_discount: parts(quote.discount),
       total_amount: parts(quote.total),
       platform_fee_rate: quote.rate,
@@ -126,10 +128,10 @@ export class CheckoutService {
     }
     if (body.service_mode === 'onsite' && !position)
       throw new ApiError(40001, '上门服务需要提供经纬度');
-    const trip =
+    const { trip, tripDistanceFallback } =
       body.service_mode === 'onsite' && position
         ? await this.fare(db, owner.user_id, position, skill.service_radius_km)
-        : 0n;
+        : { trip: 0n, tripDistanceFallback: false };
     const unit = BigInt(skill.price);
     const subtotal = unit * BigInt(body.quantity);
     const discount = body.coupon_id
@@ -149,6 +151,7 @@ export class CheckoutService {
       unit,
       subtotal,
       trip,
+      tripDistanceFallback,
       discount,
       total,
       rate: snapshot,
@@ -178,10 +181,11 @@ export class CheckoutService {
     `.execute(db);
     const origin = result.rows[0];
     if (!origin) throw new ApiError(40001, '达人尚未设置上门位置');
-    const meters = await this.map.provider.getDrivingMeters(origin, destination);
+    const { meters, fallback } = await this.map.provider.getDrivingMeters(origin, destination);
     if (!Number.isSafeInteger(meters) || meters < 0) throw new Error('Invalid map distance');
     if (radius != null && meters > radius * 1000) throw new ApiError(40001, '位置超出上门范围');
-    return (BigInt(meters) * 2n * BigInt(await integerSetting(db, 'trip_fee_per_km'))) / 1000n;
+    const rate = BigInt(await integerSetting(db, 'trip_fee_per_km'));
+    return { trip: (BigInt(meters) * 2n * rate) / 1000n, tripDistanceFallback: fallback };
   }
 
   private async discount(

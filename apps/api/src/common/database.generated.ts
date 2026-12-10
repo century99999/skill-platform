@@ -99,6 +99,25 @@ export interface Blocks {
   created_at: Generated<Timestamp>;
 }
 
+export interface ChannelReconciliationDifferences {
+  channel: string;
+  kind: string;
+  local_value: Int8 | null;
+  provider_value: Int8 | null;
+  reason: string;
+  reference: string;
+  report_day: Timestamp;
+}
+
+export interface ChannelReconciliationRuns {
+  channel: string;
+  checked_at: Generated<Timestamp>;
+  differences: Generated<number>;
+  report_day: Timestamp;
+  report_rows: Generated<number>;
+  status: string;
+}
+
 export interface Cities {
   code: string;
   is_hot: Generated<boolean>;
@@ -141,6 +160,7 @@ export interface ContentAudits {
   machine_labels: Json | null;
   machine_result: string | null;
   manual_result: string | null;
+  submission_key: string | null;
   superseded_at: Timestamp | null;
 }
 
@@ -205,6 +225,35 @@ export interface Disputes {
   resolution: string | null;
   resolved_by: Int8 | null;
   status: Generated<string>;
+}
+
+export interface ExternalPaymentOperations {
+  attempts: Generated<number>;
+  completed_at: Timestamp | null;
+  created_at: Generated<Timestamp>;
+  expert_amount: Int8 | null;
+  kind: string;
+  next_attempt_at: Generated<Timestamp>;
+  operation_no: string;
+  order_id: Int8 | null;
+  payment_id: Int8;
+  platform_amount: Int8 | null;
+  provider_ref: string | null;
+  receiver_enc: string | null;
+  receiver_type: string | null;
+  refund_no: string | null;
+  status: Generated<string>;
+}
+
+export interface ExternalRefundNotices {
+  amount: Int8 | null;
+  channel: string;
+  channel_refund_no: string | null;
+  channel_trade_no: string;
+  created_at: Generated<Timestamp>;
+  payment_id: Int8;
+  refund_no: string;
+  state: string;
 }
 
 export interface Feedbacks {
@@ -274,7 +323,9 @@ export interface IapTransactions {
 
 export interface IdentityVerifications {
   biz_token: string;
+  callback_state: string | null;
   created_at: Generated<Timestamp>;
+  face_photo_ref: string | null;
   fail_reason: string | null;
   id: Generated<Int8>;
   id_card_enc: string;
@@ -285,6 +336,15 @@ export interface IdentityVerifications {
   status: Generated<string>;
   user_id: Int8;
   verified_at: Timestamp | null;
+}
+
+export interface MerchantRecipients {
+  account_enc: string;
+  account_type: string;
+  channel: string;
+  enabled: Generated<boolean>;
+  user_id: Int8;
+  validated_at: Timestamp;
 }
 
 export interface OrderEvents {
@@ -330,6 +390,7 @@ export interface Orders {
   started_at: Timestamp | null;
   status: Generated<string>;
   total_amount: Int8;
+  trip_distance_fallback: Generated<boolean>;
   trip_fee: Generated<Int8>;
   unit_price: Int8;
   updated_at: Generated<Timestamp>;
@@ -348,8 +409,10 @@ export interface Payments {
   biz_id: Int8;
   biz_type: string;
   channel: string;
+  channel_mode: Generated<string>;
   channel_trade_no: string | null;
   created_at: Generated<Timestamp>;
+  expires_at: Timestamp | null;
   id: Generated<Int8>;
   paid_at: Timestamp | null;
   payment_no: string;
@@ -369,6 +432,17 @@ export interface ProfileVisits {
   owner_id: Int8;
   visited_at: Generated<Timestamp>;
   visitor_id: Int8;
+}
+
+export interface PushOutbox {
+  attempts: Generated<number>;
+  cid: string | null;
+  created_at: Generated<Timestamp>;
+  event_key: string;
+  kind: string;
+  next_try_at: Generated<Timestamp>;
+  status: Generated<string>;
+  user_id: Int8 | null;
 }
 
 export interface RefreshTokens {
@@ -674,6 +748,8 @@ export interface DB {
   app_versions: AppVersions;
   banners: Banners;
   blocks: Blocks;
+  channel_reconciliation_differences: ChannelReconciliationDifferences;
+  channel_reconciliation_runs: ChannelReconciliationRuns;
   cities: Cities;
   coin_products: CoinProducts;
   contact_unlocks: ContactUnlocks;
@@ -683,6 +759,8 @@ export interface DB {
   demand_likes: DemandLikes;
   demands: Demands;
   disputes: Disputes;
+  external_payment_operations: ExternalPaymentOperations;
+  external_refund_notices: ExternalRefundNotices;
   feedbacks: Feedbacks;
   follows: Follows;
   grade_levels: GradeLevels;
@@ -691,12 +769,14 @@ export interface DB {
   iap_refund_notices: IapRefundNotices;
   iap_transactions: IapTransactions;
   identity_verifications: IdentityVerifications;
+  merchant_recipients: MerchantRecipients;
   order_events: OrderEvents;
   order_sos_events: OrderSosEvents;
   orders: Orders;
   payments: Payments;
   platform_income_ledger: PlatformIncomeLedger;
   profile_visits: ProfileVisits;
+  push_outbox: PushOutbox;
   refresh_tokens: RefreshTokens;
   refunds: Refunds;
   report_reasons: ReportReasons;

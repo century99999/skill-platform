@@ -10,7 +10,7 @@ import { basisPoints, centsForResponse } from '../../../common/money';
 import { makePage, readCursor } from '../../../common/pagination';
 import { allowInteraction } from '../../../common/relationships';
 import { ContentAudit } from '../../../providers/content-audit.provider';
-import { PushNotifications } from '../../../providers/push.provider';
+import { enqueuePush } from '../../../providers/push.provider';
 import { DemandService } from '../demands/demand.service';
 import { point, readCoordinates } from '../geo';
 import { CheckoutService, integerSetting } from './checkout.service';
@@ -60,7 +60,6 @@ export class OrdersService {
     private readonly payment: OrderPayments,
     private readonly states: OrderStateMachine,
     private readonly content: ContentAudit,
-    private readonly notifications: PushNotifications,
     private readonly demands: DemandService,
   ) {}
 
@@ -79,6 +78,7 @@ export class OrdersService {
           quantity: body.quantity,
           unit_price: quote.unit.toString(),
           trip_fee: quote.trip.toString(),
+          trip_distance_fallback: quote.tripDistanceFallback,
           coupon_discount: quote.discount.toString(),
           total_amount: quote.total.toString(),
           platform_fee_rate: quote.rate,
@@ -256,9 +256,10 @@ export class OrdersService {
       const refunding = await this.states.transition(tx, order, 'refunding', {
         actorId: userId,
         note: reason,
+        patch: { cancel_reason: reason, expert_income: (amount - refund).toString() },
       });
-      await this.payment.refund(tx, refunding, refund, reason);
-      await this.payment.settle(tx, refunding, amount - refund, 0n);
+      const refunded = await this.payment.refund(tx, refunding, refund, reason);
+      const settled = await this.payment.settle(tx, refunding, amount - refund, 0n);
       if (role === 'expert') {
         const penalty = await integerSetting(tx, 'order_expert_cancel_penalty', 5);
         await tx
@@ -267,6 +268,7 @@ export class OrdersService {
           .where('id', '=', order.expert_id)
           .execute();
       }
+      if (!refunded || !settled) return presentOrder(refunding);
       return presentOrder(
         await this.states.transition(tx, refunding, 'refunded', {
           actorId: userId,
@@ -304,13 +306,20 @@ export class OrdersService {
 
   async review(userId: string, id: string, body: ReviewDto) {
     const content = body.content?.trim();
-    if (content && (await this.content.audit('text', content)) !== 'pass')
-      throw new ApiError(46002, '评价未通过审核');
-    return this.db.transaction().execute(async (tx) => {
+    const result = await this.db.transaction().execute(async (tx) => {
       const order = await this.lock(tx, id);
       this.requireRole(order, userId, 'buyer');
       if (order.status !== 'completed') throw new ApiError(40901, '服务完成后才能评价');
       await allowInteraction(tx, userId, order.expert_id);
+      if (content) {
+        const pending = await this.content.submission(
+          tx,
+          { scope: 'review_order', user: userId, target: id },
+          'text',
+          content,
+        );
+        if (pending) return pending;
+      }
       if (order.skill_id) {
         await tx
           .selectFrom('skills')
@@ -345,14 +354,14 @@ export class OrdersService {
       }
       return review;
     });
+    if (result instanceof ApiError) throw result;
+    return result;
   }
 
   async reply(userId: string, reviewId: string, body: string) {
     const text = body.trim();
     if (!text) throw new ApiError(40001, '请输入回复内容');
-    if ((await this.content.audit('text', text)) !== 'pass')
-      throw new ApiError(46002, '回复未通过审核');
-    return this.db.transaction().execute(async (tx) => {
+    const result = await this.db.transaction().execute(async (tx) => {
       const review = await tx
         .selectFrom('reviews')
         .select(['id', 'reviewer_id', 'expert_id'])
@@ -361,9 +370,18 @@ export class OrdersService {
         .executeTakeFirst();
       if (!review || review.expert_id !== userId) throw new ApiError(40302, '无权回复该评价');
       await allowInteraction(tx, userId, review.reviewer_id);
+      const pending = await this.content.submission(
+        tx,
+        { scope: 'reply_review', user: userId, target: reviewId },
+        'text',
+        text,
+      );
+      if (pending) return pending;
       await tx.updateTable('reviews').set({ reply: text }).where('id', '=', review.id).execute();
       return { id: review.id, reply: text };
     });
+    if (result instanceof ApiError) throw result;
+    return result;
   }
 
   async remove(user: string, id: string) {
@@ -395,13 +413,14 @@ export class OrdersService {
       if (order.service_mode === 'online' || !offlineActive.includes(order.status)) {
         throw new ApiError(40901, '仅进行中的线下订单支持求助');
       }
-      return tx
+      const event = await tx
         .insertInto('order_sos_events')
         .values({ order_id: order.id, user_id: user, location: point(body) })
         .returning('id')
         .executeTakeFirstOrThrow();
+      await enqueuePush(tx, `sos:${event.id}`, null, 'support_sos');
+      return event;
     });
-    await this.notifications.provider.supportSos(record.id);
     return { id: record.id, received: true };
   }
 
@@ -486,9 +505,9 @@ export class OrdersService {
   }
 
   private async cancelPaid(tx: Transaction<DB>, order: Order, reason: string, actor?: string) {
-    await this.payment.refund(tx, order, BigInt(order.total_amount), reason);
+    const refunded = await this.payment.refund(tx, order, BigInt(order.total_amount), reason);
     return presentOrder(
-      await this.states.transition(tx, order, 'refunded', {
+      await this.states.transition(tx, order, refunded ? 'refunded' : 'refunding', {
         actorId: actor,
         note: reason,
         patch: { cancel_reason: reason },
@@ -521,6 +540,7 @@ export class OrdersService {
     const fee = (remaining * basisPoints(order.platform_fee_rate)) / 10000n;
     const income = remaining - fee;
     const now = new Date();
+    const settled = await this.payment.settle(tx, order, income, fee);
     const updated = await this.states.transition(tx, order, 'completed', {
       actorId: actor,
       note: arbitration
@@ -533,12 +553,11 @@ export class OrdersService {
       event: arbitration ? { kind: arbitration.kind, refund } : undefined,
       patch: {
         confirmed_at: now,
-        settled_at: now,
+        settled_at: settled ? now : null,
         expert_income: income.toString(),
         platform_fee: fee.toString(),
       },
     });
-    await this.payment.settle(tx, updated, income, fee);
     await this.demands.completeLinked(tx, updated);
     for (const user of [order.buyer_id, order.expert_id].sort(
       (a, b) => a.length - b.length || a.localeCompare(b),

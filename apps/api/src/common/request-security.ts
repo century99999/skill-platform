@@ -82,7 +82,10 @@ export class DeviceRiskGuard implements CanActivate {
 
   async canActivate(context: ExecutionContext) {
     const req = context.switchToHttp().getRequest<ApiRequest>();
-    await this.providers.deviceRisk.verify(req.get('x-device-risk-token'));
+    await this.providers.deviceRisk.verify(
+      req.get('x-device-risk-token'),
+      req.ip ?? req.socket.remoteAddress ?? '',
+    );
     return true;
   }
 }

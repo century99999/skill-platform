@@ -29,7 +29,8 @@ type AuditAction =
   | 'catalog_create'
   | 'catalog_update'
   | 'report_resolve'
-  | 'export_ledger';
+  | 'export_ledger'
+  | 'retry_external_funds';
 
 @Injectable()
 export class AdminAudit {

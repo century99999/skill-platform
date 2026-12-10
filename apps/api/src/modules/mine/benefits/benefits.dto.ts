@@ -10,13 +10,13 @@ export class CoinProductsDto {
 
 export class AppleVerifyDto {
   @IsString()
-  @Length(1, 8192)
+  @Length(1, 32768)
   signed_transaction!: string;
 }
 
 export class AppleNoticeDto {
   @IsString()
-  @Length(1, 16384)
+  @Length(1, 131072)
   signedPayload!: string;
 }
 

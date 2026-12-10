@@ -122,32 +122,46 @@ export class LedgerService {
       held: string;
       consistent: boolean;
     }>`
-      with balances as (
+      with actuals as (
         select o.id as order_id, o.order_no, o.status, o.total_amount, o.platform_fee,
-               coalesce(p.amount, 0) as paid, o.expert_income as expert, coalesce(e.amount, 0) as platform,
-               coalesce(r.amount, 0) as refunded,
-               case when o.status not in ('completed','refunded','cancelled') then coalesce(p.amount, 0)
-                    else 0 end as held,
-               p.id is not null as captured, p.channel, earnings.change as expert_credit,
+               coalesce(p.amount, 0) as paid,
+               case when p.channel_mode = 'live' then coalesce(s.expert_amount, 0) else o.expert_income end as expert,
+               o.expert_income as expected_expert,
+               coalesce(e.amount, 0) as platform, coalesce(r.amount, 0) as refunded,
+               exists(select 1 from external_payment_operations x where x.payment_id = p.id and x.status = 'pending') as processing,
+               exists(select 1 from external_payment_operations x where x.payment_id = p.id and x.status = 'manual') as manual,
+               p.id is not null as captured, p.channel, p.channel_mode, earnings.change as expert_credit,
                earnings.user_id as credit_user, o.expert_id
         from orders o
         left join payments p on p.biz_type = case when o.source = 'demand' then 'demand' else 'order' end
           and p.biz_id = case when o.source = 'demand' then o.demand_id else o.id end and p.status = 'succeeded'
         left join platform_income_ledger e on e.order_id = o.id
+        left join external_payment_operations s on s.order_id = o.id and s.kind = 'split' and s.status = 'succeeded'
         left join wallet_ledger earnings on earnings.biz_id = o.id and earnings.biz_type = 'order'
           and earnings.purpose = 'order_income' and earnings.account = 'balance'
         left join lateral (
           select sum(amount) as amount from refunds where payment_id = p.id and status = 'succeeded'
         ) r on true
         ${filter}
+      ), balances as (
+        select *,
+          case
+            when channel_mode = 'live' and (processing or status not in ('completed','refunded','cancelled'))
+              then greatest(paid - expert - platform - refunded, 0)
+            when status not in ('completed','refunded','cancelled') then paid
+            else 0
+          end as held from actuals
       ), checked as (
         select *, (
           paid = expert + platform + refunded + held
-          and platform = platform_fee
+          and not manual
+          and (processing or (platform = platform_fee and expert = expected_expert))
           and (expert_credit is null or credit_user = expert_id)
           and (channel is distinct from 'balance' and expert_credit is null or coalesce(expert_credit, 0) = expert)
-          and case when status in ('pending_payment', 'cancelled') then not captured
-                   else captured and paid = total_amount end
+          and case
+            when status in ('pending_payment','cancelled') then
+              not captured or (channel_mode = 'live' and (processing or refunded = paid))
+            else captured and paid = total_amount end
         ) as consistent from balances
       )
       select order_id::text, order_no, status, paid::text, expert::text, platform::text, refunded::text, held::text, consistent

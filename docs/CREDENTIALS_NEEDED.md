@@ -12,3 +12,65 @@
 | 错误追踪 DSN                        | Sentry 或支持 Sentry 协议的服务项目 | `SENTRY_DSN`，留空时关闭                                                                | 运维负责人 |
 
 字段加密、索引、请求签名密钥各使用 32 字节随机值以十六进制编码。JWT 和指标凭证需至少 32 字节。
+
+## 腾讯云 COS、短信和天御
+
+| 需要的配置                                     | 申请或设置位置                                                                                      | 注入位置                                                                                                                        | 提供人     |
+| ---------------------------------------------- | --------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- | ---------- |
+| CAM 子账号 API 凭证                            | 腾讯云访问管理。分别授权本表所列 API 和指定桶目录                                                   | `TENCENT_CLOUD_SECRET_ID`、`TENCENT_CLOUD_SECRET_KEY`                                                                           | 运维负责人 |
+| COS 两个同地域存储桶，包含 APPID               | COS 控制台。公开素材桶允许匿名读，资质桶设为私有读写并开启阻止公有访问。仅按需给客户端配置 PUT CORS | `COS_REGION`、`COS_PUBLIC_BUCKET`、`COS_PRIVATE_BUCKET`，启用 `STORAGE_PROVIDER=cloud`                                          | 运维负责人 |
+| 国内验证码短信应用、签名及一个验证码占位的模板 | 腾讯云短信控制台。实名认证后申请应用、签名和模板，准备一支测试手机号                                | `TENCENT_SMS_REGION`、`TENCENT_SMS_SDK_APP_ID`、`TENCENT_SMS_SIGN_NAME`、`TENCENT_SMS_TEMPLATE_ID`，启用 `SMS_PROVIDER=tencent` | 项目负责人 |
+| 天御文本和图片审核及策略                       | 腾讯云内容安全控制台。启用 TMS 和 IMS，可配置各自审核策略。准备无个人资料的测试素材                 | `TENCENT_MODERATION_REGION`、`TENCENT_TMS_BIZ_TYPE`、`TENCENT_IMS_BIZ_TYPE`，启用 `CONTENT_AUDIT_PROVIDER=tencent`              | 项目负责人 |
+
+COS 子账号需能调用 STS `GetFederationToken`，并对所配存储桶的 `uploads/` 目录具备必要的 PUT 与 HEAD/GET 权限。私有桶启用阻止公有访问后，验收同目录 PUT、跨目录 PUT 拒绝、匿名 GET 拒绝、签名 GET 在到期前可用及到期后失效。[COS 授权策略](https://cloud.tencent.com/document/product/436/31923)
+
+## 腾讯慧眼与位置服务
+
+| 需要的配置                  | 申请或设置位置                                                                              | 注入位置                                                                                                                                                                                                | 提供人           |
+| --------------------------- | ------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------- |
+| 慧眼人脸核身 H5 流程 RuleId | 慧眼控制台申请普通实名活体一比一流程，启用取最佳帧。配置正式 API 回跳地址和测试人员         | `TENCENT_FACE_RULE_ID`、`TENCENT_FACE_REDIRECT_URL`（HTTPS，路径以 `/identity/face/redirect` 结尾）、`FACE_CALLBACK_SECRET`（独立 32 字节随机密钥，64 位十六进制），启用 `FACE_VERIFY_PROVIDER=tencent` | 项目及运维负责人 |
+| 慧眼照片私有存储及保留期    | COS 私有桶。在 `identity/` 设按获批保留期自动删除的生命周期规则，CAM 子账号仅需可写入该前缀 | 复用 `COS_PRIVATE_BUCKET` 和 CAM 配置                                                                                                                                                                   | 运维及合规负责人 |
+| 地图驾车路线 WebService Key | 腾讯位置服务控制台开通路线规划，为密钥配置服务端出网 IP 白名单                              | `TENCENT_MAP_API_KEY`，启用 `MAP_PROVIDER=tencent`                                                                                                                                                      | 运维负责人       |
+
+## 腾讯云即时通信 IM
+
+| 需要的配置                                | 申请或设置位置                                                                                                                | 注入位置                                                                                                   | 提供人           |
+| ----------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------- | ---------------------------------------------------------------------------------------------------------- | ---------------- |
+| IM SDKAppID、UserSig 密钥和回调鉴权 Token | 腾讯云 IM 控制台开通支持单聊发送前回调的套餐。配置 HTTPS 回调 `/api/v1/im/tencent/callback`，开启鉴权并启用发单聊消息之前回调 | `TENCENT_IM_SDK_APP_ID`、`TENCENT_IM_SIGNING_KEY`、`TENCENT_IM_CALLBACK_TOKEN`，启用 `IM_PROVIDER=tencent` | 项目及运维负责人 |
+
+启用应用级回调失败时禁止发言，只开放单聊文本。按项目连接测试应用后验证拉黑和陌生消息拒发。代理访问日志应省略回调 URL 查询参数。[腾讯云回调配置](https://cloud.tencent.com/document/product/269/32431)
+
+## 极光推送
+
+| 需要的配置                                          | 申请或设置位置                                                                                                                                           | 注入位置                                                                                                                        | 提供人           |
+| --------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------- | ---------------- |
+| 极光 AppKey、Master Secret、APNs 环境及值班设备别名 | 极光控制台创建独立预发和生产应用。为 iOS 上传对应 APNs 凭证，为 Android 配置华为、小米、OPPO、vivo、荣耀厂商通道。开通厂商优先的推送套餐及需要的消息分类 | `JPUSH_APP_KEY`、`JPUSH_MASTER_SECRET`、`JPUSH_APNS_PRODUCTION`、`JPUSH_SUPPORT_ALIASES`（逗号分隔），启用 `PUSH_PROVIDER=real` | 项目及运维负责人 |
+
+在 IM 应用增开「发单聊消息之后」回调，与发消息前共用同一回调地址。测试收件设备需分别启用通知、绑定各自账号别名，并使用真机核对厂商通道及 APNs 到达情况。[极光推送接口](https://docs.jiguang.cn/jpush/server/push/rest_api_v3_push)
+
+## 微信支付及支付宝
+
+| 需要的配置                                                 | 申请或设置位置                                                                                                                                  | 注入位置                                                                                                                                                                      | 提供人                 |
+| ---------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------------- |
+| 微信开放平台 AppID、直连商户、App 支付、订单分账及退款能力 | 微信开放平台和微信支付商户平台。申请的分账比例须覆盖实际达人所得比例，再按 AppID 绑定商户                                                       | `WECHAT_PAY_APP_ID`、`WECHAT_PAY_MERCHANT_ID`、`WECHAT_PAY_NOTIFY_URL`。回调路径 `/api/v1/payments/wechat/notify`                                                             | 项目负责人及财务       |
+| 微信商户 API v3 与验签材料                                 | 微信商户平台 API 安全。商户证书序列号和私钥配套，API v3 密钥为 32 字节。公钥配置为公钥 ID 或平台证书序列号到 PEM 的 JSON 对象，轮换期间保留两把 | `WECHAT_PAY_MERCHANT_SERIAL`、`WECHAT_PAY_PRIVATE_KEY`、`WECHAT_PAY_API_V3_KEY`、`WECHAT_PAY_PLATFORM_KEYS`                                                                   | 运维负责人             |
+| 支付宝 App 支付、交易分账冻结、退款及对账能力              | 支付宝开放平台。核对签约收款人 PID、分账比例及生产与沙箱环境边界                                                                                | `ALIPAY_APP_ID`、`ALIPAY_SELLER_ID`、`ALIPAY_PRIVATE_KEY`、`ALIPAY_PLATFORM_PUBLIC_KEY`、`ALIPAY_ENVIRONMENT`、`ALIPAY_NOTIFY_URL`。回调路径 `/api/v1/payments/alipay/notify` | 项目负责人、财务及运维 |
+| 每个达人的已绑定分账接收方                                 | 微信或支付宝商户平台依协议建立分账关系。在测试环境用对应接收方做小额验证                                                                        | 数据库 `merchant_recipients` 的账号字段使用既有加密格式                                                                                                                       | 财务及运维             |
+
+微信直连普通商户默认分账比例上限通常为 30%，上线前须确认账号实际获批比例、交易费影响及首发使用的单笔范围。本项目的达人分配比例可能高于默认上限。达到上限时保留人工处理状态，并继续追踪渠道款项。[微信支付分账产品介绍](https://pay.wechatpay.cn/doc/v3/merchant/4012067962)
+
+## Apple 内购、第三方登录及验证码
+
+| 需要的配置                                            | 申请或设置位置                                                                                                                                                 | 注入位置                                                                                                                                                                        | 提供人           |
+| ----------------------------------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- | ---------------- |
+| Apple App Store Server API、App ID、IAP 商品及通知 V2 | App Store Connect。为沙箱和生产分别设置通知 URL 的 `/api/v1/iap/apple/notify`，向 [Apple PKI](https://www.apple.com/certificateauthority/) 获取官方 DER 根证书 | `APPLE_IAP_ENVIRONMENT`、`APPLE_IAP_BUNDLE_ID`、`APPLE_IAP_APPLE_ID`、`APPLE_IAP_ROOT_CERTIFICATES`、`APPLE_IAP_API_KEY_ID`、`APPLE_IAP_ISSUER_ID`、`APPLE_IAP_API_PRIVATE_KEY` | 项目及运维负责人 |
+| App Store Connect 日报权限                            | 为财务和开发准备只用于 API 下载报告的受限密钥及 Vendor Number                                                                                                  | `APPLE_REPORTS_ISSUER_ID`、`APPLE_REPORTS_KEY_ID`、`APPLE_REPORTS_PRIVATE_KEY`、`APPLE_REPORTS_VENDOR_NUMBER`                                                                   | 财务及运维负责人 |
+| Apple 登录应用标识                                    | Apple Developer 后台为 Bundle ID 启用 Sign in with Apple，审核前配置正式能力                                                                                   | `APPLE_LOGIN_AUDIENCES`，多个已授权客户端 ID 用逗号分隔                                                                                                                         | 移动端负责人     |
+| 微信登录应用                                          | 微信开放平台申请移动应用登录并取得可用于关联账号的 unionid                                                                                                     | `WECHAT_LOGIN_APP_ID`、`WECHAT_LOGIN_APP_SECRET`                                                                                                                                | 项目负责人       |
+| 腾讯云移动验证码应用                                  | 腾讯验证码控制台开通 Web/APP 验证码，授权 CAM 调用票据核查接口                                                                                                 | `TENCENT_CAPTCHA_APP_ID`、`TENCENT_CAPTCHA_APP_SECRET`，复用 CAM 配置                                                                                                           | 项目及运维负责人 |
+
+App Store Sales and Trends 日报只有 SKU 汇总，逐笔交易和退款以 Apple Server API 和已验签通知为依据。凭证启用后需完成两套环境的交易、续订和退款测试。[Apple 汇总日报格式](https://developer.apple.com/help/app-store-connect/reference/reporting/summary-sales-report/)
+
+Android 厂商构建可通过 `JPUSH_ANDROID_VENDORS` 指定要打入的厂商 SDK。小米使用 `XIAOMI_APPID`、`XIAOMI_APPKEY`，vivo 使用 `VIVO_APPID`、`VIVO_APPKEY`，OPPO 使用 `OPPO_APPID`、`OPPO_APPKEY`、`OPPO_APPSECRET`、`OPPO_PUSH_AAR`，荣耀使用 `HONOR_APPID`、`HONOR_PUSH_AAR`。华为使用应用对应的 `android/app/agconnect-services.json`。移动端负责人从厂商控制台申请，构建时注入，真机验收所选通道。[极光厂商集成指南](https://docs.jiguang.cn/jpush/client/Android/android_3rd_guide)
+
+商户开通后，财务按商户控制台显示的获批比例分别设置 `WECHAT_PAY_MAX_SPLIT_BPS`、`ALIPAY_MAX_SPLIT_BPS`，单位为万分比。

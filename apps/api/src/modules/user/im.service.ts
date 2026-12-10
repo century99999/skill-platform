@@ -3,6 +3,7 @@ import { Database } from '../../common/database';
 import { ApiError } from '../../common/http';
 import { allowInteraction } from '../../common/relationships';
 import { ContentAudit } from '../../providers/content-audit.provider';
+import { enqueuePush } from '../../providers/push.provider';
 import { SocialProviders } from '../../providers/social.providers';
 import { lockActivePeople, otherPerson } from './user-access';
 import type { ImCallbackDto } from './user.dto';
@@ -21,8 +22,36 @@ export class ImService {
 
   async callback(dto: ImCallbackDto, raw: Buffer, signature: string) {
     await this.providers.im.verifyCallback(raw, signature);
+    return this.allowMessage(dto);
+  }
+
+  async tencentCallback(query: Record<string, unknown>, body: unknown) {
+    try {
+      const message = this.providers.im.readTencentCallback?.(query, body);
+      if (!message) throw new ApiError(40101, 'IM 回调签名无效');
+      if (message.type === 'before') await this.allowMessage(message);
+      else if (message.sent && process.env.PUSH_PROVIDER === 'real') {
+        await this.db.transaction().execute(async (tx) => {
+          otherPerson(message.from_id, message.to_id);
+          await lockActivePeople(tx, message.from_id, message.to_id);
+          await allowInteraction(tx, message.from_id, message.to_id);
+          await enqueuePush(
+            tx,
+            `message:${message.key}:${message.to_id}`,
+            message.to_id,
+            'message',
+          );
+        });
+      }
+      return { ActionStatus: 'OK', ErrorCode: 0, ErrorInfo: '' };
+    } catch {
+      return { ActionStatus: 'OK', ErrorCode: 1, ErrorInfo: '消息未获准发送' };
+    }
+  }
+
+  private async allowMessage(dto: ImCallbackDto) {
     otherPerson(dto.from_id, dto.to_id);
-    return this.db.transaction().execute(async (tx) => {
+    const result = await this.db.transaction().execute(async (tx) => {
       await lockActivePeople(tx, dto.from_id, dto.to_id);
       await allowInteraction(tx, dto.from_id, dto.to_id);
       const setting = await tx
@@ -39,9 +68,16 @@ export class ImService {
           .executeTakeFirst();
         if (!follower) throw new ApiError(40302, '收件人关闭了陌生消息');
       }
-      if ((await this.audit.audit('text', dto.text)) !== 'pass')
-        throw new ApiError(46002, '消息未通过内容审核');
+      const pending = await this.audit.submission(
+        tx,
+        { scope: 'im', user: dto.from_id, target: dto.to_id },
+        'text',
+        dto.text,
+      );
+      if (pending) return pending;
       return { allow: true };
     });
+    if (result instanceof ApiError) throw result;
+    return result;
   }
 }

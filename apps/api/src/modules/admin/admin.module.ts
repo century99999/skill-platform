@@ -14,6 +14,7 @@ import {
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { ApiError } from '../../common/http';
 import { LedgerModule } from '../../common/ledger';
+import { ProvidersModule } from '../../providers/providers.module';
 import { PageDto } from '../home/home.dto';
 import { OrderModule } from '../home/orders/order.module';
 import { OrderStateModule } from '../home/orders/order-state';
@@ -58,6 +59,7 @@ class AdminController {
   ) {}
 
   @Get('moderation')
+  @Header('Cache-Control', 'no-store')
   @AdminRoles('reviewer')
   moderation(@Query() query: AdminListDto) {
     return this.ops.moderation(query);
@@ -140,6 +142,13 @@ class AdminController {
     return this.finance.reconciliation(query.limit ?? 30);
   }
 
+  @Post('finance/operations/:number/retry')
+  @HttpCode(200)
+  @AdminRoles('finance')
+  retryOperation(@CurrentAdmin() actor: AdminActor, @Param('number') number: string) {
+    return this.finance.retryOperation(actor, number);
+  }
+
   @Get('finance/reconciliation/:id')
   @AdminRoles('finance')
   reconcileOrder(@Param('id') id: string) {
@@ -218,7 +227,7 @@ class AdminController {
 }
 
 @Module({
-  imports: [LedgerModule, MineModule, OrderModule, OrderStateModule, WalletModule],
+  imports: [LedgerModule, MineModule, OrderModule, OrderStateModule, WalletModule, ProvidersModule],
   controllers: [AdminController, AdminAuthController],
   providers: [
     AdminAudit,

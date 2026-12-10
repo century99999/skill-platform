@@ -2,7 +2,14 @@ import { Body, Controller, Get, Header, Param, Post, Query, UseGuards } from '@n
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
 import { CurrentActor, JwtAuthGuard, OptionalJwtGuard } from '../../common/auth';
 import type { Actor } from '../../common/http';
-import { AgreementDto, AppVersionDto, BannersDto, FeedbackDto, UploadAuditDto } from './config.dto';
+import {
+  AgreementDto,
+  AppVersionDto,
+  BannersDto,
+  FeedbackDto,
+  UploadAuditDto,
+  UploadCredentialsDto,
+} from './config.dto';
 import { ConfigService } from './config.service';
 
 @ApiTags('Config')
@@ -29,8 +36,8 @@ export class ConfigController {
   @Header('Cache-Control', 'no-store')
   @ApiBearerAuth()
   @UseGuards(JwtAuthGuard)
-  uploadCredentials(@CurrentActor() actor: Actor) {
-    return this.config.credentials(actor.sub);
+  uploadCredentials(@CurrentActor() actor: Actor, @Query() query: UploadCredentialsDto) {
+    return this.config.credentials(actor.sub, query.purpose);
   }
 
   @Post('upload/audit')

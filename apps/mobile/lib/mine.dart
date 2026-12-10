@@ -1,8 +1,10 @@
 import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:url_launcher/url_launcher.dart';
 
 import 'api.dart';
 import 'discovery.dart';
+import 'device_push.dart';
 import 'social.dart';
 import 'widgets.dart';
 
@@ -185,9 +187,12 @@ class IdentityPage extends StatelessWidget {
           title: const Text('实名认证'),
           subtitle: Text(localized(realName['status'])),
         ),
-        if (realName['status'] != 'passed' && demoMode)
+        if (realName['status'] != 'passed' &&
+            (demoMode || object(data['face'])['launch_supported'] == true))
           IdentityForm(onFinished: reload),
-        if (realName['status'] != 'passed' && !demoMode)
+        if (realName['status'] != 'passed' &&
+            !demoMode &&
+            object(data['face'])['launch_supported'] != true)
           const Text('当前版本尚未配置人脸服务'),
         if (realName['status'] == 'passed')
           ListTile(
@@ -210,6 +215,7 @@ class _IdentityFormState extends ConsumerState<IdentityForm> {
   final _name = TextEditingController();
   final _card = TextEditingController();
   String? _token;
+  Uri? _launchUrl;
   @override
   void dispose() {
     _name.dispose();
@@ -225,7 +231,9 @@ class _IdentityFormState extends ConsumerState<IdentityForm> {
         controller: _name,
         enabled: _token == null,
         maxLength: 40,
-        decoration: const InputDecoration(labelText: '测试姓名'),
+        decoration: const InputDecoration(
+          labelText: demoMode ? '测试姓名' : '证件姓名',
+        ),
       ),
       TextField(
         controller: _card,
@@ -234,44 +242,79 @@ class _IdentityFormState extends ConsumerState<IdentityForm> {
         obscureText: true,
         enableSuggestions: false,
         autocorrect: false,
-        decoration: const InputDecoration(labelText: '测试身份证号'),
+        decoration: const InputDecoration(
+          labelText: demoMode ? '测试身份证号' : '身份证号',
+        ),
       ),
-      const Text('开发模拟环境，请使用测试资料'),
+      if (demoMode) const Text('开发模拟环境，请使用测试资料'),
       const SizedBox(height: 10),
-      SubmitButton('提交模拟实名', () async {
-        final api = ref.read(apiProvider);
-        if (_token == null) {
-          final id = _card.text.trim().toUpperCase();
-          if (_name.text.trim().isEmpty ||
-              !RegExp(r'^[1-9]\d{16}[0-9X]$').hasMatch(id)) {
-            throw const ApiException('请填写测试姓名和有效格式的证件号');
+      if (_launchUrl != null) SubmitButton('打开人脸核验', () => _open(_launchUrl!)),
+      SubmitButton(
+        demoMode ? '提交模拟实名' : (_token == null ? '开始人脸核验' : '查询核验结果'),
+        () async {
+          final api = ref.read(apiProvider);
+          if (_token == null) {
+            final id = _card.text.trim().toUpperCase();
+            if (_name.text.trim().isEmpty ||
+                !RegExp(r'^[1-9]\d{16}[0-9X]$').hasMatch(id)) {
+              throw const ApiException('请填写证件姓名和有效格式的证件号');
+            }
+            final result = await api.post('/identity/face/start', {
+              'real_name': _name.text.trim(),
+              'id_card': id,
+            });
+            if (!mounted) return;
+            final url = Uri.tryParse(str(result, 'launch_url'));
+            setState(() {
+              _token = str(result, 'biz_token');
+              _launchUrl =
+                  url != null && url.scheme == 'https' && url.host.isNotEmpty
+                  ? url
+                  : null;
+            });
+            if (!demoMode) {
+              if (_launchUrl == null) {
+                setState(() => _token = null);
+                throw const ApiException('暂时无法打开核验页面');
+              }
+              _card.clear();
+              _name.clear();
+              await _open(_launchUrl!);
+              return;
+            }
           }
-          final result = await api.post('/identity/face/start', {
-            'real_name': _name.text.trim(),
-            'id_card': id,
+          final result = await api.post('/identity/face/finish', {
+            'biz_token': _token,
           });
-          if (!mounted) return;
-          setState(() => _token = str(result, 'biz_token'));
-        }
-        final result = await api.post('/identity/face/finish', {
-          'biz_token': _token,
-        });
-        if (!context.mounted) return;
-        if (result['status'] != 'passed') {
-          setState(() => _token = null);
-          throw ApiException(
-            str(result, 'fail_reason').isNotEmpty
-                ? str(result, 'fail_reason')
-                : '未通过核验',
-          );
-        }
-        _card.clear();
-        _name.clear();
-        toast(context, '实名认证已通过');
-        widget.onFinished();
-      }),
+          if (!context.mounted) return;
+          if (result['status'] == 'pending') {
+            throw const ApiException('核验尚未完成，请稍后查询');
+          }
+          if (result['status'] != 'passed') {
+            setState(() {
+              _token = null;
+              _launchUrl = null;
+            });
+            throw ApiException(
+              str(result, 'fail_reason').isNotEmpty
+                  ? str(result, 'fail_reason')
+                  : '未通过核验',
+            );
+          }
+          _card.clear();
+          _name.clear();
+          toast(context, '实名认证已通过');
+          widget.onFinished();
+        },
+      ),
     ],
   );
+
+  Future<void> _open(Uri url) async {
+    if (!await launchUrl(url, mode: LaunchMode.externalApplication)) {
+      throw const ApiException('暂时无法打开核验页面');
+    }
+  }
 }
 
 class Qualifications extends ConsumerWidget {
@@ -716,6 +759,20 @@ class SettingsPage extends ConsumerWidget {
             }
           },
         ),
+      if (ref.read(devicePushProvider).supported) ...[
+        SubmitButton('授权此设备接收推送', () async {
+          final user = ref.read(sessionProvider)?.id;
+          if (user == null) return;
+          await ref
+              .read(devicePushProvider)
+              .enable(ref.read(apiProvider), user);
+          if (context.mounted) toast(context, '设备已绑定，请在系统设置允许通知');
+        }),
+        SubmitButton('停止此设备推送', () async {
+          await ref.read(devicePushProvider).disable();
+          if (context.mounted) toast(context, '此设备推送已关闭');
+        }, outlined: true),
+      ],
       ListTile(
         title: const Text('黑名单'),
         trailing: const Icon(Icons.chevron_right),

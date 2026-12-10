@@ -13,6 +13,7 @@ import {
   MaxLength,
   Min,
 } from 'class-validator';
+import type { UploadPurpose } from '../../providers/storage.provider';
 import { httpUrl } from '../account/account.dto';
 
 const bannerPositions = ['home_top', 'discover_top', 'popup'] as const;
@@ -50,6 +51,12 @@ export class AppVersionDto {
   @Min(0)
   @Max(2147483647)
   build!: number;
+}
+
+export class UploadCredentialsDto {
+  @IsOptional()
+  @IsIn(['public', 'qualification'])
+  purpose?: UploadPurpose;
 }
 
 export class UploadAuditDto {

@@ -3,6 +3,7 @@ import {
   Alert,
   App,
   Button,
+  Popconfirm,
   Card,
   Form,
   Input,
@@ -818,6 +819,41 @@ function Overview({ route, api }: { route: string; api: AdminApi }) {
     : [
         ['orders', '订单分账', orderFields],
         ['discrepancies', '订单及钱包差异', [['user_id', '钱包用户编号'], ...orderFields]],
+        [
+          'channel_runs',
+          '渠道对账记录',
+          [
+            ['report_day', '账单日'],
+            ['channel', '渠道'],
+            ['status', '状态'],
+            ['report_rows', '记录数'],
+            ['differences', '差异数'],
+            ['checked_at', '对账时间'],
+          ],
+        ],
+        [
+          'channel_differences',
+          '渠道账单差异',
+          [
+            ['report_day', '账单日'],
+            ['channel', '渠道'],
+            ['kind', '类型'],
+            ['reference', '业务编号'],
+            ['reason', '差异原因'],
+            ['local_value', '平台记录'],
+            ['provider_value', '渠道记录'],
+          ],
+        ],
+        [
+          'manual_operations',
+          '待人工处理的渠道操作',
+          [
+            ['operation_no', '操作编号'],
+            ['kind', '类型'],
+            ['order_id', '订单编号'],
+            ['attempts', '尝试次数'],
+          ],
+        ],
       ];
   return (
     <>
@@ -848,7 +884,35 @@ function Overview({ route, api }: { route: string; api: AdminApi }) {
       {sections.map(([key, title, fields]) => (
         <Card className="section" key={key} title={title}>
           <Table
-            columns={columns(fields)}
+            columns={[
+              ...columns(fields),
+              ...(key === 'manual_operations'
+                ? [
+                    {
+                      key: 'retry',
+                      title: '操作',
+                      render: (_: unknown, row: AdminRow) => (
+                        <Popconfirm
+                          title="用原操作编号重试？"
+                          onConfirm={async () => {
+                            try {
+                              await api(
+                                `finance/operations/${encodeURIComponent(String(row.operation_no))}/retry`,
+                                {},
+                              );
+                              await load(orderId);
+                            } catch (error) {
+                              void message.error(text(error));
+                            }
+                          }}
+                        >
+                          <Button size="small">重试</Button>
+                        </Popconfirm>
+                      ),
+                    },
+                  ]
+                : []),
+            ]}
             loading={busy}
             dataSource={(data[key] ?? []).map((row, index) => ({ ...row, rowIndex: index }))}
             rowKey={(row) => String(row.rowIndex)}

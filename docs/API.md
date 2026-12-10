@@ -346,15 +346,15 @@ Mock 回调接收 `{from_id,to_id,text}`，用 `MOCK_IM_WEBHOOK_SECRET` 对原�
 | GET | `/config` | 客户端全局配置：抽成比例展示、客服入口、协议链接、开关项 |
 | GET | `/cities` | 城市列表（含是否已开城） |
 | GET | `/banners` | 运营位 `?position=&city_code=` |
-| GET | `/upload/credentials` | 获取 COS / OSS 临时上传凭证（STS，限定目录和时效） |
+| GET | `/upload/credentials` | 获取临时上传凭证，资质照片使用 `?purpose=qualification` |
 | POST | `/upload/audit` | 图片上传后提交审核 `{biz_type, url}` |
 | GET | `/app/version` | 检查更新 `?platform=&build=` |
 | POST | `/feedbacks` | 意见反馈 |
 | GET | `/agreements/{type}` | 用户协议 / 隐私政策 / 达人服务协议 / 虚拟币规则 |
 
-**本地上传与配置约定**
+**上传与配置约定**
 
-- 获取上传凭证和提交审核需要登录。MinIO 凭证有效 15 分钟，只能写入返回的 `prefix`。审核参数 `url` 使用 `{endpoint}/{bucket}/{object_key}`，限本人目录下已存在的 JPEG、PNG、WebP 或 GIF，最大 10 MiB。反馈可匿名提交。
+- 获取上传凭证和提交审核需要登录。MinIO 凭证有效 15 分钟，只能写入返回的 `prefix`。`url_style=path_style` 时 URL 为 `{endpoint}/{bucket}/{object_key}`。COS 的 `url_style=virtual_host` 时 URL 为 `{endpoint}/{object_key}`。图片限本人目录下已存在的 JPEG、PNG、WebP 或 GIF，最大 10 MiB。生产资质照片只接受私有桶的原始 URL，认证记录和审核队列中的查看链接有效 5 分钟。反馈可匿名提交。
 - Banner 默认读取首页全国位。提供 `city_code` 时同时返回全国位和该城市有效运营位。协议入口返回 `{type,title,url,available}`，类型为 `user`、`privacy`、`expert`、`coin`。种子协议链接待运营配置。
 
 ---

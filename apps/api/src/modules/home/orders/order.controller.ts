@@ -10,8 +10,10 @@ import {
   Query,
   RawBodyRequest,
   Req,
+  Res,
   UseGuards,
 } from '@nestjs/common';
+import type { Response } from 'express';
 import { ApiBearerAuth, ApiHeader, ApiTags } from '@nestjs/swagger';
 import { CurrentActor, JwtAuthGuard } from '../../../common/auth';
 import type { Actor, ApiRequest } from '../../../common/http';
@@ -157,6 +159,22 @@ export class OrderController {
 @Controller('payments')
 export class PaymentController {
   constructor(private readonly payments: OrderPayments) {}
+
+  @Post(':channel/notify')
+  @ProviderCallback()
+  async channelCallback(
+    @Param() params: PaymentChannelDto,
+    @Req() req: RawBodyRequest<ApiRequest>,
+    @Res() response: Response,
+  ) {
+    const headers = new globalThis.Headers();
+    for (const [name, value] of Object.entries(req.headers)) {
+      if (typeof value === 'string') headers.set(name, value);
+    }
+    await this.payments.channelNotice(params.channel, req.rawBody ?? Buffer.alloc(0), headers);
+    if (params.channel === 'wechat') response.status(204).end();
+    else response.status(200).type('text/plain').send('success');
+  }
 
   @Post('notify/:channel')
   @HttpCode(200)

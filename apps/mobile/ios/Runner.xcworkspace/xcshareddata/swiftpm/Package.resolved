@@ -1,0 +1,32 @@
+{
+  "pins" : [
+    {
+      "identity" : "chat_sdk_swiftpm",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/Tencent-RTC/Chat_SDK_SwiftPM.git",
+      "state" : {
+        "revision" : "04b3bab4666740a9f70d75054bb3572e1e4fd506",
+        "version" : "9.1.7834"
+      }
+    },
+    {
+      "identity" : "jcore-sdk",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/jpush/jcore-sdk.git",
+      "state" : {
+        "revision" : "1de3d0e0a56e0875fda456dc54d1f31181a3fd57",
+        "version" : "5.6.0"
+      }
+    },
+    {
+      "identity" : "jpush-sdk",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/jpush/jpush-sdk.git",
+      "state" : {
+        "revision" : "6f594516dd436d20851dd0261e87341270b4c9b0",
+        "version" : "6.3.0"
+      }
+    }
+  ],
+  "version" : 2
+}

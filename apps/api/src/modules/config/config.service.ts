@@ -4,7 +4,7 @@ import { Database } from '../../common/database';
 import { encryptField } from '../../common/field-crypto';
 import { ApiError } from '../../common/http';
 import { ContentAudit } from '../../providers/content-audit.provider';
-import { Storage } from '../../providers/storage.provider';
+import { Storage, type UploadPurpose } from '../../providers/storage.provider';
 import type {
   AgreementType,
   AppVersionDto,
@@ -87,13 +87,17 @@ export class ConfigService {
     };
   }
 
-  async credentials(userId: string) {
-    return this.storage.issueUploadCredentials(userId);
+  async credentials(userId: string, purpose?: UploadPurpose) {
+    return this.storage.issueUploadCredentials(userId, purpose);
   }
 
   async auditImage(userId: string, body: UploadAuditDto) {
-    await this.storage.checkImage(userId, body.url);
-    const result = await this.audit.audit('image', body.url);
+    const source = await this.storage.checkImage(
+      userId,
+      body.url,
+      body.biz_type === 'certification' ? 'qualification' : 'public',
+    );
+    const result = await this.audit.audit('image', source);
     const record = await this.db
       .insertInto('content_audits')
       .values({

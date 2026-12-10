@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'api.dart';
+import 'messages.dart';
 import 'demands.dart';
 import 'orders.dart';
 import 'social.dart';
@@ -218,6 +219,17 @@ class SkillDetail extends StatelessWidget {
         if (expert.isNotEmpty) ...[
           const SectionHeading('达人'),
           PersonTile(expert),
+          if (str(expert, 'id').isNotEmpty)
+            OutlinedButton(
+              onPressed: () => openPage(
+                context,
+                Scaffold(
+                  appBar: AppBar(title: Text(str(expert, 'nickname'))),
+                  body: SafeArea(child: MessagesPage(peer: str(expert, 'id'))),
+                ),
+              ),
+              child: const Text('联系达人'),
+            ),
         ],
         const SectionHeading('评价'),
         ListTile(

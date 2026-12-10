@@ -2,6 +2,12 @@ allprojects {
     repositories {
         google()
         mavenCentral()
+        maven("https://maven.jiguang.cn/nexus/content/repositories/releases/") {
+            content { includeGroup("cn.jiguang.sdk.plugin"); includeGroup("cn.jiguang.sdk") }
+        }
+        maven("https://developer.huawei.com/repo/") {
+            content { includeGroupByRegex("com\\.huawei(\\..*)?") }
+        }
     }
 }
 

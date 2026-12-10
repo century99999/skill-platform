@@ -64,6 +64,10 @@ export class AppleLoginDto extends OAuthBindDto {
   @IsString()
   @Length(1, 4096)
   identity_token?: string;
+
+  @IsOptional()
+  @Matches(/^[a-f0-9]{64}$/)
+  nonce?: string;
 }
 
 export class RefreshDto {

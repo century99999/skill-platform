@@ -1,13 +1,14 @@
 import { Injectable, Module } from '@nestjs/common';
 import type { Selectable, Transaction, Updateable } from 'kysely';
 import type { DB, Orders } from '../../../common/database.generated';
+import { enqueuePush } from '../../../providers/push.provider';
 import { ApiError } from '../../../common/http';
 import { point, type Coordinates } from '../geo';
 import type { OrderStatus } from './order.dto';
 
 export const transitions: Readonly<Record<OrderStatus, readonly OrderStatus[]>> = {
   pending_payment: ['paid', 'cancelled'],
-  paid: ['accepted', 'refunded', 'disputed'],
+  paid: ['accepted', 'refunded', 'refunding', 'disputed'],
   accepted: ['in_service', 'refunding', 'disputed'],
   in_service: ['pending_confirm', 'disputed'],
   pending_confirm: ['completed', 'disputed'],
@@ -15,7 +16,7 @@ export const transitions: Readonly<Record<OrderStatus, readonly OrderStatus[]>> 
   cancelled: [],
   refunding: ['refunded'],
   refunded: [],
-  disputed: ['completed', 'refunded'],
+  disputed: ['completed', 'refunded', 'refunding'],
 };
 
 export type Order = Selectable<Orders>;
@@ -68,7 +69,7 @@ export class OrderStateMachine {
       .returningAll()
       .executeTakeFirst();
     if (!next) throw new ApiError(40901, '订单状态已变化');
-    await tx
+    const event = await tx
       .insertInto('order_events')
       .values({
         order_id: record.id,
@@ -80,7 +81,12 @@ export class OrderStateMachine {
         event_kind: options.event?.kind,
         refund_amount: options.event?.refund.toString(),
       })
-      .execute();
+      .returning('id')
+      .executeTakeFirstOrThrow();
+    for (const recipient of [next.buyer_id, next.expert_id]) {
+      if (recipient !== options.actorId)
+        await enqueuePush(tx, `order:${event.id}:${recipient}`, recipient, 'order');
+    }
     return next;
   }
 }

@@ -4,7 +4,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'api.dart';
 import 'demands.dart';
 import 'discovery.dart';
+import 'device_push.dart';
 import 'mine.dart';
+import 'messages.dart';
 import 'orders.dart';
 import 'widgets.dart';
 
@@ -14,6 +16,7 @@ class SkillPlatform extends ConsumerWidget {
   const SkillPlatform({super.key});
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    ref.watch(devicePushProvider);
     final restoring = ref.watch(sessionStartupProvider).isLoading;
     final user = ref.watch(sessionProvider.select((session) => session?.id));
     return MaterialApp(
@@ -233,21 +236,6 @@ class _MainTabsState extends State<MainTabs> {
           label: '消息',
         ),
         NavigationDestination(icon: Icon(Icons.person_outline), label: '我的'),
-      ],
-    ),
-  );
-}
-
-class MessagesPage extends StatelessWidget {
-  const MessagesPage({super.key});
-  @override
-  Widget build(BuildContext context) => const Center(
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        Icon(Icons.forum_outlined, size: 40),
-        SizedBox(height: 12),
-        Text('站内消息待接入腾讯云 IM'),
       ],
     ),
   );
