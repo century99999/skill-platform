@@ -16,13 +16,14 @@ import {
 } from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { ApiBearerAuth, ApiTags } from '@nestjs/swagger';
-import { IsString, Length, Matches } from 'class-validator';
+import { IsOptional, IsString, Length, Matches } from 'class-validator';
 import { Database } from '../../common/database';
-import { checkPassword, hashField, hashPassword } from '../../common/field-crypto';
+import { checkPassword, decryptField, hashField, hashPassword } from '../../common/field-crypto';
 import { ApiError, type ApiRequest } from '../../common/http';
 import { RedisConnection } from '../../common/redis';
 import { TrafficLimiter } from '../../common/traffic';
 import { AdminAudit, type AdminActor, type AdminRole } from './admin-audit';
+import { verifyTotp } from './totp';
 
 const roleKey = Symbol('adminRoles');
 export const AdminRoles = (...roles: AdminRole[]) => SetMetadata(roleKey, roles);
@@ -37,6 +38,10 @@ class AdminLoginDto {
   @IsString()
   @Length(1, 128)
   password!: string;
+
+  @IsOptional()
+  @Matches(/^\d{6}$/)
+  totp_code?: string;
 }
 
 export const CurrentAdmin = createParamDecorator(
@@ -57,7 +62,7 @@ export class AdminGuard implements CanActivate {
     context.switchToHttp().getResponse().setHeader('Cache-Control', 'no-store');
     const token = /^Bearer ([A-Za-z0-9_-]{43})$/.exec(req.headers.authorization ?? '')?.[1];
     if (!token) throw new ApiError(40101, '请登录管理后台');
-    const admin = await this.db
+    let session = this.db
       .selectFrom('admin_sessions as s')
       .innerJoin('admin_accounts as a', 'a.user_id', 's.admin_id')
       .innerJoin('users as u', 'u.id', 'a.user_id')
@@ -67,8 +72,13 @@ export class AdminGuard implements CanActivate {
       .where('s.expires_at', '>', new Date())
       .where('a.enabled', '=', true)
       .where('u.role', '=', 'admin')
-      .where('u.status', '=', 'active')
-      .executeTakeFirst();
+      .where('u.status', '=', 'active');
+    if (process.env.NODE_ENV === 'production') {
+      session = session
+        .where('a.totp_secret_enc', 'is not', null)
+        .where('s.mfa_verified_at', 'is not', null);
+    }
+    const admin = await session.executeTakeFirst();
     if (!admin) throw new ApiError(40101, '管理员会话已失效');
     req.loggingUserId = admin.id;
     await this.traffic.check(req, admin.id);
@@ -92,36 +102,71 @@ export class AdminAuthService {
     private readonly redis: RedisConnection,
   ) {}
 
-  async login(dto: AdminLoginDto, req: ApiRequest) {
-    const username = dto.username.toLowerCase();
-    const key = `admin:login:${hashField('admin-login', req.ip ?? req.socket.remoteAddress ?? 'unknown')}`;
-    const attempt = Number(
+  private async loginAttempts(key: string) {
+    return Number(
       await this.redis.eval(
-        "local n=redis.call('incr',KEYS[1]); if n==1 then redis.call('expire',KEYS[1],900) end; return n",
+        "local n=redis.call('incr',KEYS[1]); if redis.call('ttl',KEYS[1])==-1 then redis.call('expire',KEYS[1],900) end; return n",
         1,
         key,
       ),
     );
-    if (attempt > 20) throw new ApiError(42901, '登录尝试过于频繁');
+  }
+
+  async login(dto: AdminLoginDto, req: ApiRequest) {
+    const username = dto.username.toLowerCase();
+    const ipKey = `admin:login:${hashField('admin-login', req.ip ?? req.socket.remoteAddress ?? 'unknown')}`;
+    const accountKey = `admin:login:account:${hashField('admin-login-account', username)}`;
+    if ((await this.loginAttempts(ipKey)) > 20 || (await this.loginAttempts(accountKey)) > 5) {
+      throw new ApiError(42901, '登录尝试过于频繁');
+    }
+    const invalid = () => new ApiError(40101, '管理员账号、密码或动态验证码错误');
     const found = await this.db
       .selectFrom('admin_accounts as a')
       .innerJoin('users as u', 'u.id', 'a.user_id')
-      .select(['a.user_id as id', 'a.role', 'a.enabled', 'a.password_hash', 'u.status'])
+      .select([
+        'a.user_id as id',
+        'a.role',
+        'a.enabled',
+        'a.password_hash',
+        'a.totp_secret_enc',
+        'u.status',
+      ])
       .where('a.username', '=', username)
       .where('u.role', '=', 'admin')
       .executeTakeFirst();
     const valid = await checkPassword(dto.password, found?.password_hash ?? dummyPassword);
-    if (!found?.enabled || found.status !== 'active' || !valid)
-      throw new ApiError(40101, '管理员账号或密码错误');
+    if (!found?.enabled || found.status !== 'active' || !valid) throw invalid();
+    const now = new Date();
+    const encrypted = found.totp_secret_enc;
+    const step =
+      encrypted && dto.totp_code
+        ? verifyTotp(decryptField(encrypted), dto.totp_code, now)
+        : undefined;
+    if ((encrypted || process.env.NODE_ENV === 'production') && step === undefined) throw invalid();
     const token = randomBytes(32).toString('base64url');
-    const expires = new Date(Date.now() + sessionSeconds * 1000);
+    const expires = new Date(now.getTime() + sessionSeconds * 1000);
     await this.db.transaction().execute(async (tx) => {
+      if (step !== undefined) {
+        const updated = await tx
+          .updateTable('admin_accounts')
+          .set({ last_totp_step: step.toString() })
+          .where('user_id', '=', found.id)
+          .where('enabled', '=', true)
+          .where('totp_secret_enc', '=', encrypted)
+          .where('password_hash', '=', found.password_hash)
+          .where((eb) =>
+            eb.or([eb('last_totp_step', 'is', null), eb('last_totp_step', '<', step.toString())]),
+          )
+          .executeTakeFirst();
+        if (updated.numUpdatedRows !== 1n) throw invalid();
+      }
       await tx
         .insertInto('admin_sessions')
         .values({
           admin_id: found.id,
           token_hash: hashField('admin-session', token),
           expires_at: expires,
+          mfa_verified_at: step === undefined ? null : now,
         })
         .execute();
       await this.audit.record(
@@ -132,6 +177,14 @@ export class AdminAuthService {
         found.id,
       );
     });
+    // Keep every failed reservation in the account window, including concurrent failures.
+    await this.redis
+      .eval(
+        "local n=tonumber(redis.call('get',KEYS[1])); if n and n>0 then redis.call('decr',KEYS[1]) end",
+        1,
+        accountKey,
+      )
+      .catch(() => undefined);
     return {
       access_token: token,
       expires_at: expires,

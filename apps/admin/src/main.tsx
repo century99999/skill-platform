@@ -65,15 +65,14 @@ const errorMessage = (error: unknown) => (error instanceof Error ? error.message
 function Login({ signedIn }: { signedIn: (token: string, operator: Operator) => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  async function submit(values: { username: string; password: string }) {
+  async function submit(values: { username: string; password: string; totp_code?: string }) {
     setError('');
     setBusy(true);
     try {
-      const result = await send<{ access_token: string; admin: Operator }>(
-        'auth/login',
-        '',
-        values,
-      );
+      const result = await send<{ access_token: string; admin: Operator }>('auth/login', '', {
+        ...values,
+        totp_code: values.totp_code || undefined,
+      });
       signedIn(result.access_token, result.admin);
     } catch (error) {
       setError(errorMessage(error));
@@ -94,6 +93,13 @@ function Login({ signedIn }: { signedIn: (token: string, operator: Operator) => 
           </Form.Item>
           <Form.Item name="password" label="密码" rules={[{ required: true }]}>
             <Input.Password autoComplete="current-password" />
+          </Form.Item>
+          <Form.Item
+            name="totp_code"
+            label="动态验证码"
+            rules={[{ pattern: /^\d{6}$/, message: '请输入 6 位动态验证码' }]}
+          >
+            <Input autoComplete="one-time-code" inputMode="numeric" maxLength={6} />
           </Form.Item>
           <Button block type="primary" htmlType="submit" loading={busy}>
             登录

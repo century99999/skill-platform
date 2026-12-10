@@ -12,6 +12,7 @@ export class Database extends Kysely<DB> implements OnApplicationShutdown {
         pool: new Pool({
           connectionString: requiredEnv('DATABASE_URL'),
           connectionTimeoutMillis: 3000,
+          max: Number(process.env.DB_POOL_MAX) || 15,
         }),
       }),
     });

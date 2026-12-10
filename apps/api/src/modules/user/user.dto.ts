@@ -1,3 +1,4 @@
+import { IsEntityId } from '../../common/entity-id';
 import {
   IsArray,
   IsBoolean,
@@ -36,7 +37,7 @@ export class ReportDto {
   @IsIn(['user', 'skill', 'demand', 'video', 'comment', 'message'])
   target_type!: 'user' | 'skill' | 'demand' | 'video' | 'comment' | 'message';
 
-  @Matches(/^[1-9][0-9]{0,18}$/)
+  @IsEntityId()
   target_id!: string;
 
   @IsInt()
@@ -84,10 +85,10 @@ export class ContactPatchDto {
 }
 
 export class ImCallbackDto {
-  @Matches(/^[1-9][0-9]{0,18}$/)
+  @IsEntityId()
   from_id!: string;
 
-  @Matches(/^[1-9][0-9]{0,18}$/)
+  @IsEntityId()
   to_id!: string;
 
   @IsString()

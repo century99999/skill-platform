@@ -1,3 +1,4 @@
+import { IsEntityId } from '../../../common/entity-id';
 import {
   ArrayMaxSize,
   IsArray,
@@ -19,8 +20,6 @@ import { httpUrl } from '../../account/account.dto';
 import { PageDto, serviceModes, type ServiceMode } from '../home.dto';
 import type { PaymentChannel } from '../../../providers/payment.provider';
 
-const bigId = /^[1-9][0-9]{0,18}$/;
-
 export class OptionalPointDto {
   @IsOptional()
   @IsNumber()
@@ -36,7 +35,7 @@ export class OptionalPointDto {
 }
 
 export class OrderQuoteDto extends OptionalPointDto {
-  @Matches(bigId)
+  @IsEntityId()
   skill_id!: string;
 
   @IsInt()
@@ -57,7 +56,7 @@ export class OrderQuoteDto extends OptionalPointDto {
   service_address?: string;
 
   @IsOptional()
-  @Matches(bigId)
+  @IsEntityId()
   coupon_id?: string;
 }
 

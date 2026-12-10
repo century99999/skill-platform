@@ -1,4 +1,4 @@
-import { randomInt, randomUUID } from 'node:crypto';
+import { randomBytes, randomInt, randomUUID } from 'node:crypto';
 import { createRequire } from 'node:module';
 import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
@@ -10,10 +10,13 @@ const { createApp } = load('../dist/app.js') as typeof import('../src/app');
 const { Database } = load('../dist/common/database.js') as typeof import('../src/common/database');
 const { LedgerService } = load('../dist/common/ledger.js') as typeof import('../src/common/ledger');
 const { RedisConnection } = load('../dist/common/redis.js') as typeof import('../src/common/redis');
-const { encryptField, hashField } = load(
+const { encryptField, hashField, hashPassword } = load(
   '../dist/common/field-crypto.js',
 ) as typeof import('../src/common/field-crypto');
 
+const { decodeTotpSecret, totpCode } = load(
+  '../dist/modules/admin/totp.js',
+) as typeof import('../src/modules/admin/totp');
 const root = '/api/v1';
 type Session = { user_id: string; access_token: string };
 type AdminName = 'admin' | 'reviewer' | 'finance' | 'support';
@@ -51,9 +54,7 @@ describe('M7 Admin', () => {
     await app.init();
     db = app.get(Database);
     ledger = app.get(LedgerService);
-    await app
-      .get(RedisConnection)
-      .del(`admin:login:${hashField('admin-login', '::ffff:127.0.0.1')}`);
+    await resetLoginLimits();
     for (const username of ['admin', 'reviewer', 'finance', 'support'] as const) {
       const response = await api()
         .post(`${root}/admin/auth/login`)
@@ -105,6 +106,7 @@ describe('M7 Admin', () => {
         await tx.deleteFrom('user_settings').where('user_id', 'in', userIds).execute();
         await tx.deleteFrom('identity_verifications').where('user_id', 'in', userIds).execute();
         await tx.deleteFrom('refresh_tokens').where('user_id', 'in', userIds).execute();
+        await tx.deleteFrom('admin_accounts').where('user_id', 'in', userIds).execute();
         await tx.deleteFrom('users').where('id', 'in', userIds).execute();
       });
     } finally {
@@ -112,6 +114,17 @@ describe('M7 Admin', () => {
       process.env.REDIS_URL = oldRedis;
     }
   });
+
+  async function resetLoginLimits() {
+    await app
+      .get(RedisConnection)
+      .del(
+        ...['::1', '127.0.0.1', '::ffff:127.0.0.1'].flatMap((ip) => [
+          `admin:login:${hashField('admin-login', ip)}`,
+          `traffic:ip:admin-login:${hashField('rate-limit', ip)}`,
+        ]),
+      );
+  }
 
   async function register(card?: string) {
     const phone = `199${randomInt(10000000, 100000000)}`;
@@ -168,30 +181,107 @@ describe('M7 Admin', () => {
       .data;
   }
 
-  it('blocks the reviewer from every finance route and separates user tokens from admin sessions', async () => {
-    await api().get(`${root}/admin/moderation`).set(admin('reviewer')).expect(200);
-    for (const path of [
-      'finance/reconciliation',
-      'finance/reconciliation/1',
-      'finance/iap',
-      'finance/withdrawals',
-    ]) {
-      const response = await api().get(`${root}/admin/${path}`).set(admin('reviewer')).expect(403);
-      expect(response.body.code).toBe(40302);
-    }
-    for (const path of [
-      'finance/withdrawals/1/review',
-      'finance/ledger/platform/export',
-      'disputes/1/arbitrate',
-    ]) {
-      observed(
-        await api().post(`${root}/admin/${path}`).set(admin('reviewer')).send({}).expect(403),
-      );
-    }
+  it('enforces the role policy on every admin endpoint', async () => {
+    const endpoints: [method: 'get' | 'post' | 'put', path: string, ...roles: AdminName[]][] = [
+      ['get', 'auth/me', 'reviewer', 'finance', 'support'],
+      ['post', 'auth/logout', 'reviewer', 'finance', 'support'],
+      ['get', 'moderation', 'reviewer'],
+      ['post', 'moderation/1/resolve', 'reviewer'],
+      ['get', 'users', 'support'],
+      ['post', 'users/1/ban', 'support'],
+      ['get', 'users/1/identity', 'support'],
+      ['get', 'orders', 'support', 'finance'],
+      ['get', 'disputes', 'support', 'finance'],
+      ['post', 'disputes/1/arbitrate', 'finance'],
+      ['get', 'finance/withdrawals', 'finance'],
+      ['post', 'finance/withdrawals/1/review', 'finance'],
+      ['get', 'finance/reconciliation', 'finance'],
+      ['get', 'finance/reconciliation/1', 'finance'],
+      ['post', 'finance/operations/operation-1/retry', 'finance'],
+      ['get', 'finance/iap', 'finance'],
+      ['post', 'finance/ledger/platform/export', 'finance'],
+      ['get', 'reports', 'support'],
+      ['post', 'reports/1/resolve', 'support'],
+      ['get', 'risk/accounts', 'support'],
+      ['get', 'audit-logs'],
+      ['get', 'catalog/configs'],
+      ['post', 'catalog/configs'],
+      ['put', 'catalog/configs/test'],
+    ];
     const user = await register();
-    await api().get(`${root}/admin/moderation`).set(bearer(user.access_token)).expect(401);
+    for (const [method, path, ...allowed] of endpoints) {
+      await api()[method](`${root}/admin/${path}`).set(bearer(user.access_token)).expect(401);
+      for (const role of ['finance', 'reviewer', 'support'] as const) {
+        if (allowed.includes(role)) continue;
+        const response = await api()[method](`${root}/admin/${path}`).set(admin(role)).expect(403);
+        expect(response.body.code).toBe(40302);
+      }
+    }
     await api().get(`${root}/me/wallet`).set(admin('finance')).expect(401);
     await api().get(`${root}/admin/finance/iap`).set(admin('finance')).expect(200);
+    await api().get(`${root}/admin/moderation`).set(admin('reviewer')).expect(200);
+    await api().get(`${root}/admin/users`).set(admin('support')).expect(200);
+  });
+
+  it('requires TOTP, consumes each step atomically and locks the account after failures', async () => {
+    await resetLoginLimits();
+    const username = `mfa-${randomUUID()}`;
+    const password = randomBytes(18).toString('base64url');
+    const vector = Buffer.from('12345678901234567890');
+    // The published RFC 6238 reference key and its 59-second test vector.
+    const base32 = 'GEZDGNBVGY3TQOJQ' + 'GEZDGNBVGY3TQOJQ';
+    expect(decodeTotpSecret(base32)).toEqual(vector);
+    expect(totpCode(vector, 1n)).toBe('287082');
+    const account = await db
+      .insertInto('users')
+      .values({
+        phone_enc: encryptField(username),
+        phone_hash: hashField('admin-test', username),
+        nickname: username,
+        role: 'admin',
+      })
+      .returning('id')
+      .executeTakeFirstOrThrow();
+    userIds.push(account.id);
+    await db
+      .insertInto('admin_accounts')
+      .values({
+        user_id: account.id,
+        username,
+        role: 'reviewer',
+        password_hash: hashPassword(password),
+        totp_secret_enc: encryptField(base32),
+      })
+      .execute();
+    const login = (totp_code?: string, attemptPassword = password) =>
+      api()
+        .post(`${root}/admin/auth/login`)
+        .send({ username, password: attemptPassword, totp_code });
+    await login().expect(401);
+    const step = BigInt(Math.floor(Date.now() / 30_000));
+    const code = totpCode(vector, step);
+    await login(totpCode(vector, step - 10n)).expect(401);
+    const responses = await Promise.all([login(code), login(code)]);
+    expect(responses.map((response) => response.status).sort()).toEqual([200, 401]);
+    const accepted = observed(
+      responses.find((response) => response.status === 200)!,
+      'login',
+    );
+    sessionHashes.push(hashField('admin-session', accepted.access_token));
+    await api().get(`${root}/admin/auth/me`).set(bearer(accepted.access_token)).expect(200);
+    const session = await db
+      .selectFrom('admin_sessions')
+      .select('mfa_verified_at')
+      .where('token_hash', '=', sessionHashes.at(-1)!)
+      .executeTakeFirstOrThrow();
+    expect(session.mfa_verified_at).toBeInstanceOf(Date);
+    await login(code, 'bad-password').expect(401);
+    await login(code, 'bad-password').expect(401);
+    await login(totpCode(vector, step + 1n)).expect(429);
+    const redis = app.get(RedisConnection);
+    const accountKey = `admin:login:account:${hashField('admin-login-account', username)}`;
+    expect(await redis.ttl(accountKey)).toBeGreaterThan(0);
+    await redis.del(accountKey);
   });
 
   it('settles all three dispute outcomes, records refunds and events, and detects damaged platform income', async () => {

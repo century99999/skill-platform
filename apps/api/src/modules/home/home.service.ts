@@ -94,6 +94,17 @@ function matchesCategory(categoryId: number) {
 
 @Injectable()
 export class HomeService {
+  private feedCategoryCache?: { expiresAt: number; value: Promise<CategoryNode[]> };
+  private readonly feedBannerCache = new Map<
+    string,
+    { expiresAt: number; value: ReturnType<ConfigService['banners']> }
+  >();
+  private readonly publicFeedCache = new Map<
+    string,
+    { expiresAt: number; value: Promise<unknown> }
+  >();
+  private readonly inflightReads = new Map<string, Promise<unknown>>();
+
   constructor(
     private readonly db: Database,
     private readonly config: ConfigService,
@@ -101,9 +112,18 @@ export class HomeService {
   ) {}
 
   async feed(cityCode?: string, viewer?: string) {
+    if (!viewer) {
+      return this.cached(this.publicFeedCache, `feed:${cityCode ?? ''}`, 5_000, () =>
+        this.loadFeed(cityCode),
+      );
+    }
+    return this.loadFeed(cityCode, viewer);
+  }
+
+  private async loadFeed(cityCode?: string, viewer?: string) {
     const [banners, categories, skills] = await Promise.all([
-      this.config.banners({ position: 'home_top', city_code: cityCode }),
-      this.categories(),
+      this.feedBanners(cityCode),
+      this.feedCategories(),
       this.skills({ city_code: cityCode, limit: 20 }, viewer),
     ]);
     const expertIds = new Set<string>();
@@ -120,6 +140,62 @@ export class HomeService {
       recommended_skills: skills.items.slice(0, 10),
       recommended_experts: experts.slice(0, 10),
     };
+  }
+
+  private cached<T>(
+    store: Map<string, { expiresAt: number; value: Promise<unknown> }>,
+    key: string,
+    ttlMs: number,
+    load: () => Promise<T>,
+  ): Promise<T> {
+    const now = Date.now();
+    const existing = store.get(key);
+    if (existing && existing.expiresAt > now) return existing.value as Promise<T>;
+    if (store.size >= 200) store.clear();
+    const value = load().catch((error: unknown) => {
+      if (store.get(key)?.value === value) store.delete(key);
+      throw error;
+    });
+    store.set(key, { value, expiresAt: now + ttlMs });
+    return value;
+  }
+
+  private coalesce<T>(key: string, load: () => Promise<T>): Promise<T> {
+    const existing = this.inflightReads.get(key);
+    if (existing) return existing as Promise<T>;
+    const pending = load().finally(() => {
+      if (this.inflightReads.get(key) === pending) this.inflightReads.delete(key);
+    });
+    this.inflightReads.set(key, pending);
+    return pending;
+  }
+
+  private feedBanners(cityCode?: string) {
+    const key = cityCode ?? '';
+    const now = Date.now();
+    const cached = this.feedBannerCache.get(key);
+    if (cached && cached.expiresAt > now) return cached.value;
+    if (this.feedBannerCache.size >= 200) this.feedBannerCache.clear();
+    const value = this.config
+      .banners({ position: 'home_top', city_code: cityCode })
+      .catch((error: unknown) => {
+        if (this.feedBannerCache.get(key)?.value === value) this.feedBannerCache.delete(key);
+        throw error;
+      });
+    this.feedBannerCache.set(key, { value, expiresAt: now + 5_000 });
+    return value;
+  }
+
+  private feedCategories() {
+    if (this.feedCategoryCache && this.feedCategoryCache.expiresAt > Date.now()) {
+      return this.feedCategoryCache.value;
+    }
+    const value = this.categories().catch((error: unknown) => {
+      if (this.feedCategoryCache?.value === value) this.feedCategoryCache = undefined;
+      throw error;
+    });
+    this.feedCategoryCache = { value, expiresAt: Date.now() + 5_000 };
+    return value;
   }
 
   async categories() {
@@ -177,6 +253,22 @@ export class HomeService {
   }
 
   async nearbySkills(query: NearbySkillsDto, viewer?: string) {
+    if (!viewer) {
+      const key = `nearby:${JSON.stringify([
+        query.lat,
+        query.lng,
+        query.radius_km ?? 10,
+        query.city_code,
+        query.category_id,
+        query.gender,
+        query.service_mode,
+        query.cursor,
+        query.limit,
+      ])}`;
+      return this.coalesce(key, () =>
+        this.skills({ ...query, sort: 'distance' }, undefined, query.radius_km ?? 10),
+      );
+    }
     return this.skills({ ...query, sort: 'distance' }, viewer, query.radius_km ?? 10);
   }
 
@@ -220,6 +312,14 @@ export class HomeService {
   }
 
   async skill(id: string, query: { lat?: number; lng?: number }, viewer?: string) {
+    if (!viewer) {
+      const key = `skill:${id}:${query.lat ?? ''}:${query.lng ?? ''}`;
+      return this.coalesce(key, () => this.loadSkill(id, query));
+    }
+    return this.loadSkill(id, query, viewer);
+  }
+
+  private async loadSkill(id: string, query: { lat?: number; lng?: number }, viewer?: string) {
     if (viewer) {
       const permitted = await sql<{ permitted: boolean }>`
         select ${withoutBlocks(viewer, sql.ref('s.user_id'))} as permitted from skills s
@@ -229,17 +329,20 @@ export class HomeService {
     }
     const coords = readCoordinates(query) ?? (viewer ? await this.location(viewer) : undefined);
     const source = this.skillSource({ query: {}, viewer, coords, id });
-    const record = (await sql<SkillResult>`${source}`.execute(this.db)).rows[0];
+    const [recordResult, media] = await Promise.all([
+      sql<SkillResult>`${source}`.execute(this.db),
+      this.db
+        .selectFrom('skill_media')
+        .select(['id', 'media_type', 'url', 'sort'])
+        .where('skill_id', '=', id)
+        .orderBy('sort')
+        .orderBy('id')
+        .execute(),
+    ]);
+    const record = recordResult.rows[0];
     if (!record) throw new ApiError(40001, '技能不存在或当前不可查看');
     const { sort_key: _, ...skill } = record;
     void _;
-    const media = await this.db
-      .selectFrom('skill_media')
-      .select(['id', 'media_type', 'url', 'sort'])
-      .where('skill_id', '=', skill.id)
-      .orderBy('sort')
-      .orderBy('id')
-      .execute();
 
     const canVisit = skill.allow_onsite && skill.service_modes.includes('onsite');
     let tripFee: number | string | null = null;

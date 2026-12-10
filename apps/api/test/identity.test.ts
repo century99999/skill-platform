@@ -193,6 +193,53 @@ describe('M2 Identity', () => {
     expect(status.body.data.face.status).toBe('passed');
   });
 
+  it('isolates face completion and qualification lists and rejects client-supplied owners', async () => {
+    const [owner, outsider] = await Promise.all([register(), register()]);
+    const token = await start(owner, syntheticCard());
+    const otherToken = await start(outsider, syntheticCard());
+    await finish(outsider, token).expect(400);
+    await finish(owner, token).expect(200);
+    await finish(outsider, otherToken).expect(200);
+    const proof = {
+      cert_type: 'qualification',
+      title: '隔离测试资质',
+      proof_url: 'https://example.test/only.png',
+    };
+    await api()
+      .post(`${path}/certifications`)
+      .set('Authorization', bearer(owner))
+      .send(proof)
+      .expect(201);
+    const history = await api()
+      .get(`${path}/certifications`)
+      .set('Authorization', bearer(outsider))
+      .expect(200);
+    expect(history.body.data).not.toContainEqual(expect.objectContaining({ title: proof.title }));
+    const forced = await api()
+      .post(`${path}/certifications`)
+      .set('Authorization', bearer(outsider))
+      .send({ ...proof, title: '外部用户资质', user_id: owner.user_id })
+      .expect(201);
+    const saved = await db
+      .selectFrom('user_certifications')
+      .select('user_id')
+      .where('id', '=', forced.body.data.id)
+      .executeTakeFirstOrThrow();
+    expect(saved.user_id).toBe(outsider.user_id);
+    for (const route of ['status', 'certifications']) {
+      const own = await api()
+        .get(`${path}/${route}`)
+        .set('Authorization', bearer(outsider))
+        .expect(200);
+      const override = await api()
+        .get(`${path}/${route}`)
+        .set('Authorization', bearer(outsider))
+        .query({ user_id: owner.user_id })
+        .expect(200);
+      expect(override.body.data).toEqual(own.body.data);
+    }
+  });
+
   it('lists qualification submissions and writes a pending manual audit in the same transaction', async () => {
     const user = await register();
     const token = await start(user, syntheticCard());

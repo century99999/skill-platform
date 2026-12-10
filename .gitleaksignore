@@ -1,0 +1,12 @@
+# Mock FaceID UUID
+1906f2d2692959a55efddc0e6ff1c39f85cd07a1:apps/api/test/tencent-services.test.ts:generic-api-key:149
+# Public local-only example values
+c5e634acbdff26ec346c4b1ba9586228ee0bcbe8:.env.example:generic-api-key:44
+960ba6533cdd85285fa614e0337159f70cfcb44d:.env.example:generic-api-key:21
+960ba6533cdd85285fa614e0337159f70cfcb44d:.env.example:generic-api-key:22
+# Admin menu route keys
+3e61e5ba1ed6f7cea35f69338a43abf60ce8ce53:apps/admin/src/main.tsx:generic-api-key:42
+3e61e5ba1ed6f7cea35f69338a43abf60ce8ce53:apps/admin/src/main.tsx:generic-api-key:54
+# Synthetic password for randomly generated test account
+93d5851a44ba7f172e571d3b74bfdeb2e770ffec:apps/api/test/account-config.test.ts:generic-api-key:213
+93d5851a44ba7f172e571d3b74bfdeb2e770ffec:apps/api/test/account-config.test.ts:generic-api-key:218

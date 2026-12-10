@@ -1,3 +1,4 @@
+import { IsEntityId } from '../../common/entity-id';
 import { Type } from 'class-transformer';
 import {
   IsIn,
@@ -17,7 +18,7 @@ export type ServiceMode = (typeof serviceModes)[number];
 export const sortModes = ['recommend', 'distance', 'price', 'rating'] as const;
 
 export class EntityIdDto {
-  @Matches(/^[1-9][0-9]{0,18}$/)
+  @IsEntityId()
   id!: string;
 }
 

@@ -1,3 +1,4 @@
+import { isEntityId } from './entity-id';
 import { decryptField, encryptField } from './field-crypto';
 import { ApiError } from './http';
 
@@ -10,7 +11,7 @@ export function readCursor(cursor: string | undefined, scope: string): PageKey |
     const value = JSON.parse(decryptField(cursor)) as Cursor;
     if (
       value.scope === scope &&
-      /^[1-9][0-9]{0,18}$/.test(value.id) &&
+      isEntityId(value.id) &&
       ((typeof value.sort_key === 'number' && Number.isFinite(value.sort_key)) ||
         (typeof value.sort_key === 'string' && /^-?\d+(?:\.\d+)?$/.test(value.sort_key)))
     )

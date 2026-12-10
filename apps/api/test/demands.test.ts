@@ -290,6 +290,24 @@ describe('M5 demands, prepayment and privacy', () => {
         .executeTakeFirstOrThrow()
     ).balance;
 
+  it('denies every publisher-only action against another user’s prepayment', async () => {
+    const [owner, outsider, expert] = await Promise.all([register(), register(), register(true)]);
+    const pending = await publish(owner, { channel: 'wechat' });
+    const headers = { Authorization: signed(outsider) };
+    await api().get(`${root}/demands/${pending.id}/payment`).set(headers).expect(403);
+    await api().get(`${root}/demands/${pending.id}/close-preview`).set(headers).expect(403);
+    await close(outsider, pending.id).expect(403);
+    await api()
+      .get(`${root}/demands/${pending.id}/payment`)
+      .set('Authorization', signed(owner))
+      .expect(200);
+    const paid = await publish(owner);
+    const application = await apply(expert, paid.id);
+    await choose(outsider, paid.id, application).expect(403);
+    await close(outsider, paid.id).expect(403);
+    expect(await balance(owner)).toBe('6150');
+  });
+
   it('selects only one expert, transfers the original prepayment and settles from that record', async () => {
     const [owner, a, b] = await Promise.all([register(), register(true), register(true)]);
     const demand = await publish(owner);

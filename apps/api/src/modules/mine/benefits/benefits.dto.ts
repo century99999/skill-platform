@@ -1,5 +1,6 @@
+import { IsEntityId } from '../../../common/entity-id';
 import { Type } from 'class-transformer';
-import { IsIn, IsInt, IsOptional, IsString, Length, Matches, Max, Min } from 'class-validator';
+import { IsIn, IsInt, IsOptional, IsString, Length, Max, Min } from 'class-validator';
 import { PageDto } from '../../home/home.dto';
 
 export class CoinProductsDto {
@@ -27,7 +28,7 @@ export class CouponPageDto extends PageDto {
 }
 
 export class AvailableCouponsDto extends PageDto {
-  @Matches(/^[1-9][0-9]{0,18}$/)
+  @IsEntityId()
   skill_id!: string;
 
   @Type(() => Number)

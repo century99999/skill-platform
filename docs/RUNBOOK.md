@@ -64,3 +64,14 @@ docker compose --env-file ./config.env --env-file ./state/current.env \
 JWT 及字段加密密钥更换影响已有会话和数据。字段加密或索引密钥需先执行验证过的重加密或重索引迁移，保留受控回退材料，并在预发恢复样本数据验证。正式切换在计划的变更窗口执行。
 
 监控平台可加载 `deploy/monitoring/alerts.yml`。API 指标由内网采集，磁盘与 PostgreSQL 连接规则分别依赖 Node Exporter 和 PostgreSQL Exporter。配置各环境的 Alertmanager 目标后，用测试告警确认值班渠道能收到。阈值按预发压测情况复核。
+
+## 管理员双因素认证
+
+应用迁移 `0015_admin_totp.sql` 后，在受控运维终端按角色开通独立账号。每位管理员使用独立随机种子。命令从标准输入读取两行，第一行是 16–128 字符的密码，第二行是 32 字符的无填充 Base32 种子。通过已授权的密钥管理工具把两行通过 stdin 管道传给下列命令。确认终端禁用了命令回显或 shell tracing。
+
+```sh
+node dist/admin-account.js create reviewer-01 reviewer
+node dist/admin-account.js rotate reviewer-01
+```
+
+登录使用认证器中的六位 TOTP，周期 30 秒，算法 SHA-1。换发密码或种子时运行 `rotate`，现有会话将立即吊销。生产每个管理会话必须完成双因素验证。旧会话升级后需要重新登录。保持节点 NTP 同步。登录失败达到账号窗口限制后等待 15 分钟，并检查 IP 窗口及其余登录记录。开发种子账号仅用于专用开发及测试数据库。

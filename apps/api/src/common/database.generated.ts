@@ -39,8 +39,10 @@ export interface AccountDeletions {
 
 export interface AdminAccounts {
   enabled: Generated<boolean>;
+  last_totp_step: Int8 | null;
   password_hash: string;
   role: string;
+  totp_secret_enc: string | null;
   user_id: Int8;
   username: string;
 }
@@ -60,6 +62,7 @@ export interface AdminSessions {
   created_at: Generated<Timestamp>;
   expires_at: Timestamp;
   id: Generated<Int8>;
+  mfa_verified_at: Timestamp | null;
   revoked_at: Timestamp | null;
   token_hash: string;
 }

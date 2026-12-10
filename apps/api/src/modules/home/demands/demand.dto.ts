@@ -1,3 +1,4 @@
+import { IsEntityId } from '../../../common/entity-id';
 import { IntersectionType } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
@@ -91,6 +92,6 @@ export class ApplyDemandDto {
 }
 
 export class ChooseDemandDto {
-  @Matches(/^[1-9][0-9]{0,18}$/)
+  @IsEntityId()
   application_id!: string;
 }

@@ -1,3 +1,4 @@
+import { isEntityId } from '../../common/entity-id';
 import {
   Body,
   Controller,
@@ -42,8 +43,7 @@ import {
 } from './admin.dto';
 
 function numericId(id: string) {
-  if (!/^[1-9]\d{0,18}$/.test(id) || BigInt(id) > 9223372036854775807n)
-    throw new ApiError(40001, '编号无效');
+  if (!isEntityId(id)) throw new ApiError(40001, '编号无效');
   return id;
 }
 

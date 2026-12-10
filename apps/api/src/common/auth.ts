@@ -1,3 +1,4 @@
+import { isEntityId } from './entity-id';
 import {
   CanActivate,
   createParamDecorator,
@@ -35,13 +36,7 @@ export class JwtAuthGuard implements CanActivate {
     } catch {
       throw new ApiError(40101, '登录凭证无效或已过期');
     }
-    if (
-      typeof actor.sub !== 'string' ||
-      !/^[1-9][0-9]{0,18}$/.test(actor.sub) ||
-      actor.role !== 'user' ||
-      typeof actor.sid !== 'string' ||
-      !/^[1-9][0-9]{0,18}$/.test(actor.sid)
-    ) {
+    if (!isEntityId(actor.sub) || actor.role !== 'user' || !isEntityId(actor.sid)) {
       throw new ApiError(40101, '登录凭证无效');
     }
     const session = await this.database

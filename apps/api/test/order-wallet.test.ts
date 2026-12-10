@@ -270,6 +270,73 @@ describe('M4 Orders, Payments and Wallet', () => {
       .send(raw);
   }
 
+  it('isolates order actions, wallet balances, ledger and withdrawal history between users', async () => {
+    const { buyer, skill } = await fixture(1999, true);
+    const outsider = await register(true);
+    await seedBalance(buyer, 20000n);
+    const order = await place(buyer, incoming(skill));
+    const withdrawal = await idem(buyer, '/me/withdrawals', 'create:withdrawal', {
+      amount: 5000,
+      channel: 'bank',
+      account_info: { name: '隔离测试账户', account: 'fixture-only' },
+    }).expect(201);
+    await api().get(`${root}/orders/${order.id}`).set('Authorization', auth(outsider)).expect(403);
+    await pay(outsider, order.id, 'balance').expect(403);
+    await orderAction(outsider, order.id, 'cancel', { reason: '跨账户测试' }).expect(403);
+    await orderAction(outsider, order.id, 'accept').expect(403);
+    await api()
+      .delete(`${root}/orders/${order.id}`)
+      .set('Authorization', auth(outsider))
+      .expect(403);
+    for (const route of ['orders', 'me/wallet', 'me/wallet/ledger', 'me/withdrawals']) {
+      const own = await api().get(`${root}/${route}`).set('Authorization', auth(buyer)).expect(200);
+      const other = await api()
+        .get(`${root}/${route}`)
+        .set('Authorization', auth(outsider))
+        .expect(200);
+      expect(other.body.data).not.toEqual(own.body.data);
+      const forced = await api()
+        .get(`${root}/${route}`)
+        .query({ user_id: buyer.user_id })
+        .set('Authorization', auth(outsider))
+        .expect(200);
+      expect(forced.body.data).toEqual(other.body.data);
+    }
+    expect(withdrawal.body.data.status).toBe('reviewing');
+    const forcedWithdrawal = await idem(outsider, '/me/withdrawals', 'create:withdrawal', {
+      amount: 5000,
+      channel: 'bank',
+      account_info: { name: '隔离测试', account: 'fixture-only' },
+      user_id: buyer.user_id,
+    }).expect(422);
+    expect(forcedWithdrawal.body.code).toBe(46001);
+  });
+
+  it('rejects SQL injection strings and invalid amount, quantity, enum and text boundaries', async () => {
+    const { buyer, skill } = await fixture(1999, true);
+    for (const input of [
+      { quantity: -1 },
+      { quantity: 9007199254740992 },
+      { service_mode: 'unknown' },
+      { skill_id: '0 OR 1=1' },
+    ])
+      await idem(buyer, '/orders', 'create:order', incoming(skill, input)).expect(400);
+    await api()
+      .get(`${root}/orders/9223372036854775808`)
+      .set('Authorization', auth(buyer))
+      .expect(400);
+    const order = await place(buyer, incoming(skill));
+    await orderAction(buyer, order.id, 'cancel', { reason: '长'.repeat(10000) }).expect(400);
+    await pay(buyer, order.id, 'invalid-channel').expect(400);
+    for (const amount of [-100, 9007199254740992]) {
+      await idem(buyer, '/me/withdrawals', 'create:withdrawal', {
+        amount,
+        channel: 'bank',
+        account_info: { name: '范围测试', account: 'fixture-only' },
+      }).expect(400);
+    }
+  });
+
   it('locks server-derived quote and coupon, and matches order idempotency across requests', async () => {
     const { buyer, skill } = await fixture(3600);
     const template = await db
