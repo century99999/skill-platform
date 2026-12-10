@@ -117,3 +117,7 @@
 - 客户端崩溃上报采用纯 Dart Sentry Envelope 协议实现（`crash_reporter.dart`），避免引入额外原生插件依赖冲突；未配置 `SENTRY_DSN` 或未同意隐私时保持完全静默，上报前强制脱敏认证令牌、手机号与身份证号。
 - 登录页遵循 App Store 4.8 条款：`WECHAT_LOGIN_ENABLED` 开启时自动同步开启 `APPLE_LOGIN_ENABLED`，保证 iOS 端不会单独出现微信登录而缺少 Sign in with Apple。
 - Android Release 构建通过 Gradle 任务图校验强制要求外部签名配置（`key.properties` 或环境变量），仅在显式开启 `-PuseTestSigning=true` / `ANDROID_ALLOW_TEST_SIGNING=true` 时允许测试签名，防止误发 debug 签名包。
+
+## M10.7 · 上线放行标准
+
+- `docs/LAUNCH_CHECKLIST.md` 作为上线放行的唯一核对清单，严格区分工程侧已验证项与依赖外部云资源/第三方凭证/合规资质的待签核项，未经实测或缺少外部证据的条目不得提前勾选。

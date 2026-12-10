@@ -111,3 +111,9 @@
 - **iOS 上架配置与实测验收**：新增 `PrivacyInfo.xcprivacy` 并加入 Xcode 资源打包阶段，补齐 `Info.plist` 中文权限用途说明与 `ITSAppUsesNonExemptEncryption=false`；启用微信登录时强制并列展示「通过 Apple 登录」（4.8 合规），全端虚拟币/VIP 无外部支付引导文案（3.1.1 合规）。2026-12-11 在 iPhone 18 Pro（iOS 27.2）模拟器完整跑通「隐私同意 → 注册 → 实名 → 发布技能 → 下单 → 模拟支付 → 接单 → 签到 → 完单 → 确认 → 五星评价 → 令牌轮换 → 账号注销」（验收订单 `o_aebe97caebfb4a228cea95caedc2541b`）；完成无证书 iOS Release `xcodebuild archive`（`Runner.app` 32.6MB 通过 `-validate-for-store` 与 `plutil -lint` 校验）。
 - **Android 签名与多渠道配置**：`build.gradle.kts` 已支持 `key.properties` / `ANDROID_KEYSTORE_*` 环境变量签名（严禁密钥入库，未配置正式密钥且未显式 `-PuseTestSigning=true` 时拒绝构建 Release），配置 `official`、`huawei`、`xiaomi`、`oppo`、`vivo`、`yingyongbao` 6 个渠道 Flavor；`AndroidManifest.xml` 显式关闭明文流量与备份，`MainActivity` 按需申请通知权限并妥善处理拒绝降级。由于本机未安装 Android SDK 与 AVD，Android 模拟器全流程与多渠道测试签名 APK 构建待在安装 Android SDK 的构建机上验收。
 - Flutter 静态分析无警告，13 项单元与组件测试全部通过；审核账号、素材尺寸与提审核查详见 [应用商店提审说明](APP_REVIEW_NOTES.md)。
+
+## M10.7 · 上线检查清单
+
+- 已生成完整的 [上线检查清单](LAUNCH_CHECKLIST.md)，覆盖 CI 与生产启动自检、10 类真实第三方服务与真实小额支付闭环、预发连续 3 天零差异对账、部署回滚与备份恢复演练、安全与压测、7 项核心监控报警、正式协议链接、生产管理员 TOTP 与零种子账号核查、以及 iOS/Android 提审签核项。
+- 清单严格区分「已完成本地/自动化验证（`[x]`）」与「待真实云资源/商户凭证/应用商店账号完成人工签核（`[ ]`）」，每项均列明具体验证命令与对应责任人。
+- M10.1–M10.7 全部研发与上线准备工程交付已完成。最终回归检查（124 项后端测试、管理后台生产构建、13 项 Flutter 测试、lint、格式检查、依赖审计与密钥扫描）全部通过。
