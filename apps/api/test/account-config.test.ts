@@ -117,6 +117,33 @@ describe('M1 Account and Config', () => {
     return tokens;
   }
 
+  it('rejects a missing CAPTCHA at the HTTP guard in Tencent mode', async () => {
+    const { AccountProviders, TencentDeviceRiskProvider } = load(
+      '../dist/providers/account.providers.js',
+    ) as typeof import('../src/providers/account.providers');
+    const { TencentApi } = load(
+      '../dist/providers/tencent-api.js',
+    ) as typeof import('../src/providers/tencent-api');
+    const providers = app.get(AccountProviders);
+    const previous = providers.deviceRisk;
+    try {
+      Object.assign(providers, {
+        deviceRisk: new TencentDeviceRiskProvider(
+          '123456789',
+          'fixture',
+          new TencentApi({ id: 'fixture', key: 'fixture' }),
+        ),
+      });
+      const result = await api()
+        .post(prefix + '/auth/sms-code')
+        .send({ phone: phone(), scene: 'login' })
+        .expect(403);
+      expect(result.body.code).toBe(40303);
+    } finally {
+      Object.assign(providers, { deviceRisk: previous });
+    }
+  });
+
   it('registers from SMS, consumes the code and returns profile and grade data', async () => {
     const number = phone();
     const user = await register(number);

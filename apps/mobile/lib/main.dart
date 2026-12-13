@@ -13,6 +13,7 @@ import 'discovery.dart';
 import 'messages.dart';
 import 'mine.dart';
 import 'orders.dart';
+import 'risk.dart';
 import 'version_check.dart';
 import 'widgets.dart';
 
@@ -32,6 +33,7 @@ class SkillPlatform extends ConsumerWidget {
         ? ref.watch(sessionProvider.select((session) => session?.id))
         : null;
     return MaterialApp(
+      navigatorKey: ref.watch(navigatorProvider),
       key: ValueKey('$accepted:$user'),
       title: '技能平台',
       locale: const Locale('zh', 'CN'),

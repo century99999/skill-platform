@@ -5,7 +5,7 @@ const load = createRequire(import.meta.url);
 const { TencentApi } = load(
   '../dist/providers/tencent-api.js',
 ) as typeof import('../src/providers/tencent-api');
-const { TencentSmsProvider } = load(
+const { TencentDeviceRiskProvider, TencentSmsProvider } = load(
   '../dist/providers/account.providers.js',
 ) as typeof import('../src/providers/account.providers');
 const { TencentContentAuditProvider } = load(
@@ -227,5 +227,30 @@ describe('Tencent driving distance', () => {
         fallback: true,
       });
     }
+  });
+});
+
+// https://cloud.tencent.com/document/api/1110/36926
+it('requires a ticket and accepts only CaptchaCode 1 after expiry', async () => {
+  const send = vi
+    .fn()
+    .mockResolvedValueOnce(
+      Response.json({ Response: { CaptchaCode: 8, CaptchaMsg: 'ticket expired' } }),
+    )
+    .mockResolvedValueOnce(
+      Response.json({ Response: { CaptchaCode: 1, CaptchaMsg: 'OK', EvilLevel: 0 } }),
+    );
+  const risk = new TencentDeviceRiskProvider('123456789', 'fixture', cloud(send));
+  await expect(risk.verify(undefined, '::1')).rejects.toMatchObject({ code: 40303 });
+  expect(send).not.toHaveBeenCalled();
+  await expect(risk.verify('tr03XaCUZPAlPdIMqv17.abc1', '::1')).rejects.toMatchObject({
+    code: 40303,
+  });
+  await risk.verify('tr03XaCUZPAlPdIMqv18.abc2', '::ffff:127.0.0.1');
+  expect(JSON.parse(send.mock.calls[1][1].body)).toMatchObject({
+    CaptchaType: 9,
+    Ticket: 'tr03XaCUZPAlPdIMqv18',
+    Randstr: 'abc2',
+    UserIp: '127.0.0.1',
   });
 });

@@ -19,6 +19,7 @@ void main() {
       credentials: () => session,
       change: (next) => session = next,
       tokens: store,
+      ticket: () async => 'mock-safe',
       dio: fakeDio(respond),
     );
     addTearDown(api.close);

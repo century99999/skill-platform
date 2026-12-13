@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'refresh_token_store.dart';
+import 'risk.dart';
 
 typedef Record = Map<String, dynamic>;
 
@@ -39,9 +40,10 @@ String get _baseUrl {
 }
 
 class ApiException implements Exception {
-  const ApiException(this.message, [this.status]);
+  const ApiException(this.message, [this.status, this.code]);
   final String message;
   final int? status;
+  final int? code;
   @override
   String toString() => message;
 }
@@ -68,6 +70,7 @@ final apiProvider = Provider<SkillApi>((ref) {
     credentials: () => ref.read(sessionProvider),
     change: ref.read(sessionProvider.notifier).set,
     tokens: ref.watch(refreshTokenStoreProvider),
+    ticket: () => challenge(ref.read(navigatorProvider)),
   );
   ref.onDispose(api.close);
   return api;
@@ -114,6 +117,7 @@ class SkillApi {
     required this.change,
     required this.tokens,
     Dio? dio,
+    this.ticket = challenge,
   }) : _dio =
            dio ??
            Dio(
@@ -124,6 +128,7 @@ class SkillApi {
              ),
            );
   final Dio _dio;
+  final Future<String> Function() ticket;
   final Session? Function() credentials;
   final void Function(Session?) change;
   final RefreshTokenStore tokens;
@@ -252,29 +257,37 @@ class SkillApi {
     if (development && !demoMode) throw const ApiException('模拟服务仅在开发模式可用');
     final session = authenticated ? credentials() : null;
     if (authenticated && session == null) throw const ApiException('请登录', 401);
-    try {
-      return await _send(
-        method,
-        path,
-        session,
-        query,
-        data,
-        idempotency,
-        development,
-      );
-    } on ApiException catch (error) {
-      if (session == null || error.status != 401) rethrow;
-      final updated = await _renew(session);
-      if (updated == null || _logout != null) rethrow;
-      return _send(
-        method,
-        path,
-        updated,
-        query,
-        data,
-        idempotency,
-        development,
-      );
+    final guarded = protectedRequest(method, path);
+    var current = session;
+    var refreshed = false;
+    var challenged = false;
+    while (true) {
+      final proof = guarded ? await ticket() : null;
+      if (current != null &&
+          (credentials()?.id != current.id || _logout != null)) {
+        throw const ApiException('登录状态已改变', 401);
+      }
+      try {
+        return await _send(
+          method,
+          path,
+          current,
+          query,
+          data,
+          idempotency,
+          development,
+          proof,
+        );
+      } on ApiException catch (error) {
+        if (guarded && error.code == 40303 && !challenged) {
+          challenged = true;
+          continue;
+        }
+        if (current == null || error.status != 401 || refreshed) rethrow;
+        refreshed = true;
+        current = await _renew(current);
+        if (current == null || _logout != null) rethrow;
+      }
     }
   }
 
@@ -313,8 +326,9 @@ class SkillApi {
     Record? query,
     Record? data,
     String? id,
-    bool development,
-  ) async {
+    bool development, [
+    String? proof,
+  ]) async {
     try {
       final response = await _dio.request<dynamic>(
         development ? path : '/api/v1$path',
@@ -325,11 +339,18 @@ class SkillApi {
           headers: {
             if (session != null) 'Authorization': 'Bearer ${session.access}',
             'Idempotency-Key': ?id,
+            'X-Device-Risk-Token': ?proof,
           },
         ),
       );
       final body = object(response.data);
-      if (body['code'] != 0) throw ApiException(str(body, 'message'));
+      if (body['code'] != 0) {
+        throw ApiException(
+          str(body, 'message'),
+          null,
+          int.tryParse('${body['code']}'),
+        );
+      }
       return body['data'];
     } on DioException catch (error) {
       final body = object(error.response?.data);
@@ -337,6 +358,7 @@ class SkillApi {
       throw ApiException(
         message.isEmpty ? '请求失败，请检查网络后重试' : message,
         error.response?.statusCode,
+        int.tryParse('${body['code']}'),
       );
     }
   }

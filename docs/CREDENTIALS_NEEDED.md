@@ -95,3 +95,7 @@ Android 厂商构建可通过 `JPUSH_ANDROID_VENDORS` 指定要打入的厂商 S
 | 移动端崩溃上报 DSN                                          | Sentry 或兼容服务移动端独立项目                                | 构建参数 `--dart-define=SENTRY_DSN=...`（留空时关闭）                                                                                     | 运维负责人         |
 | 正式用户协议、隐私政策、达人服务协议、虚拟币规则 HTTPS 链接 | 法务定稿并托管到正式域名                                       | 数据库 `app_configs` 的 `agreements` 配置项                                                                                               | 法务及运营负责人   |
 | 软著 / APP ICP 备案、各渠道开发者账号与提审演示白名单账号   | 工信部备案系统、Apple / 华为 / 小米 / OPPO / vivo / 应用宝后台 | 应用市场后台与 [提审说明](APP_REVIEW_NOTES.md)                                                                                            | 项目及运营负责人   |
+
+## M10 App 1 · 腾讯验证码
+
+在腾讯验证码控制台开通 Web 验证，配置 `API_ORIGIN` 所在 HTTPS 域名。Flutter 编译参数传入公开的 `TENCENT_CAPTCHA_APP_ID` 和 `API_ORIGIN`，应用密钥和 CAM 凭证只在服务端配置。提供可测域名、应用 ID 与沙箱账号，验证过期、重试和取消。

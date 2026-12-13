@@ -17,6 +17,7 @@ dependencies:
   tencent_cloud_chat_sdk: ^9.1.7834
   url_launcher: ^6.3.3
   jpush_flutter: ^3.6.4
+  webview_flutter: ^4.14.1
 
 dev_dependencies:
   flutter_test:
