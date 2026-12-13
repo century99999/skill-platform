@@ -60,6 +60,12 @@ export class OrderQuoteDto extends OptionalPointDto {
   coupon_id?: string;
 }
 
+export class DigitalDto {
+  @IsIn(['coin', 'vip']) kind!: 'coin' | 'vip';
+  @IsIn(['wechat', 'alipay']) channel!: 'wechat' | 'alipay';
+  @IsInt() @Min(1) @Max(2147483647) product_id!: number;
+}
+
 export class PayOrderDto {
   @IsIn(['balance', 'wechat', 'alipay'])
   channel!: PaymentChannel;

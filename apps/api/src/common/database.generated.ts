@@ -408,6 +408,10 @@ export interface OrderSosEvents {
 }
 
 export interface Payments {
+  digital_product: string | null;
+  digital_coins: Int8 | null;
+  digital_days: number | null;
+  digital_level: number | null;
   amount: Int8;
   biz_id: Int8;
   biz_type: string;
@@ -743,6 +747,7 @@ export interface Withdrawals {
 }
 
 export interface DB {
+  development_accounts: { user_id: Int8; source: string };
   account_deletions: AccountDeletions;
   admin_accounts: AdminAccounts;
   admin_audit_logs: AdminAuditLogs;

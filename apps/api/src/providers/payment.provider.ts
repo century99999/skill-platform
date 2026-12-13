@@ -10,6 +10,7 @@ export type PaymentChannel = 'balance' | 'wechat' | 'alipay';
 export type ExternalChannel = Exclude<PaymentChannel, 'balance'>;
 export type GatewayPayment = {
   paymentId: string;
+  sharing?: boolean;
   paymentNo: string;
   channel: ExternalChannel;
   amount: bigint;
@@ -78,6 +79,7 @@ class RealPaymentProvider implements PaymentProvider {
     try {
       return await (payment.channel === 'wechat' ? this.wechat : this.alipay).appPayment({
         paymentNo: payment.paymentNo,
+        sharing: payment.sharing,
         amount: payment.amount,
         expiresAt,
       });

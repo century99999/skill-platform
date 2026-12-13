@@ -121,3 +121,27 @@
 ## M10.7 · 上线放行标准
 
 - `docs/LAUNCH_CHECKLIST.md` 作为上线放行的唯一核对清单，严格区分工程侧已验证项与依赖外部云资源/第三方凭证/合规资质的待签核项，未经实测或缺少外部证据的条目不得提前勾选。
+
+## M10 App 1 · 腾讯验证码
+
+安全验证失败新增 HTTP 403 业务码 `40303`。普通无权限与拉黑继续使用 `40302`。每次受保护请求重新取票，票据失效最多再验证一次，访问令牌刷新也重新取票。原请求体和幂等键贯穿重试，用户取消直接停止。
+
+## M10 App 2 · 微信和 Apple 登录
+
+- 仅在同意隐私政策后初始化授权。微信安装探测通过才展示入口，iOS 同时提供 Apple 登录。校验微信 state，Apple 使用服务端下发的一次性 nonce。绑定凭证只在页面内存中保留，成功后沿用安全存储。参考 [微信授权](https://developers.weixin.qq.com/doc/oplatform/Mobile_App/WeChat_Login/Development_Guide.html)、[Apple 授权](https://developer.apple.com/documentation/authenticationservices/asauthorizationappleidprovider)、[fluwx](https://pub.dev/packages/fluwx)。
+
+## M10 App 3 · 支付与内购
+
+- 数字商品与服务订单分开。安卓购买以商品快照和支付记录锁保证幂等，平台直接销售不参与达人分账，虚拟币走 LedgerService，VIP 按同等级当前有效期续期。iOS 只走 StoreKit 2。登录后监听 updates、补报 [unfinished](https://developer.apple.com/documentation/storekit/transaction/unfinished)，服务端核对账户、JWS、商品和交易号后才 finish。服务交易回跳只触发查单，超时显示待确认。参考[微信 PayReq](https://pay.wechatpay.cn/doc/v3/partner/4015001851) 和[支付宝取消码](https://global.alipay.com/developer/helpcenter/detail?_route=sg&categoryId=50474&knowId=201602649548&sceneCode=AC_DEV)。
+
+## M10 App 4 · 正式协议和聊天
+
+- 分别用 flutter pub add --dry-run 试解 TUIKit、会话和消息组件、SDK 9.1.7834+3、SDK ^8.6.7019+2。TUIKit 依赖 SDK <9，回退到 8.6 仍和 flutter_secure_storage 11 的 win32 6 冲突，组件路线另受 intl 限制。项目负责人已确认采用腾讯 Chat SDK 简化版，自建单聊界面，保留安全存储和现有依赖版本。图片仅接受单图原图并走审核，参照[腾讯消息格式](https://cloud.tencent.com/document/product/269/2720)和[拦截错误码](https://cloud.tencent.com/document/product/269/1671)。
+
+## M10 App 5 · 登录状态排查
+
+- 启动刷新遇到临时错误保留凭证并提供重试按钮，仅明确失效或主动退出才删除。写安全存储失败时，本进程内仅重试保存已轮换的结果；若保存前进程被终止，仍有可能需要重新登录。串行化写入、按令牌合并刷新、忽略切换前的过期响应。
+
+## M10 App 6 · 演示数据隔离与发布复核
+
+- AI 演示图集留在源码仓库的本地开发资源目录，Flutter 发布包和 API 运行镜像均不复制图集。Debug 与 MOCK_MODE 必须同时开启。生产拒绝带开发账号标记的库，用户改名后仍保留来源标记。CI 检查真实构建产物中的资源、AOT、种子账号和服务文案。测试签名 APK 不作为分发包。

@@ -49,7 +49,7 @@ export class ImService {
     }
   }
 
-  private async allowMessage(dto: ImCallbackDto) {
+  private async allowMessage(dto: ImCallbackDto & { image?: string }) {
     otherPerson(dto.from_id, dto.to_id);
     const result = await this.db.transaction().execute(async (tx) => {
       await lockActivePeople(tx, dto.from_id, dto.to_id);
@@ -71,8 +71,8 @@ export class ImService {
       const pending = await this.audit.submission(
         tx,
         { scope: 'im', user: dto.from_id, target: dto.to_id },
-        'text',
-        dto.text,
+        dto.image ? 'image' : 'text',
+        dto.image ?? dto.text,
       );
       if (pending) return pending;
       return { allow: true };

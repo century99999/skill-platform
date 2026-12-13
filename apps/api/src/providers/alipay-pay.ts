@@ -95,7 +95,7 @@ export class AlipayPay {
       });
   }
 
-  appPayment(input: { paymentNo: string; amount: bigint; expiresAt: Date }) {
+  appPayment(input: { paymentNo: string; amount: bigint; expiresAt: Date; sharing?: boolean }) {
     const shanghai = new Date(+input.expiresAt + 8 * 3600000)
       .toISOString()
       .slice(0, 19)
@@ -108,7 +108,7 @@ export class AlipayPay {
         productCode: 'QUICK_MSECURITY_PAY',
         subject: '技能服务订单',
         timeExpire: shanghai,
-        extendParams: { royaltyFreeze: 'true' },
+        ...(input.sharing === false ? {} : { extendParams: { royaltyFreeze: 'true' } }),
       },
     });
     return { order_string: order };

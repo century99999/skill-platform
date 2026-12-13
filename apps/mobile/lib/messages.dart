@@ -1,5 +1,7 @@
 import 'dart:async';
 
+import 'package:image_picker/image_picker.dart';
+
 import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -12,6 +14,32 @@ import 'package:tencent_cloud_chat_sdk/models/v2_tim_message.dart';
 import 'api.dart';
 import 'compliance.dart';
 import 'widgets.dart';
+
+String sendError(int code) => switch (code) {
+  20007 => '因拉黑关系无法发送消息',
+  20006 => '消息被拦截，请检查是否存在拉黑关系、对方隐私设置或内容限制',
+  _ => '消息发送失败，请稍后再试',
+};
+Widget _bubble(V2TimMessage message) {
+  if (message.imageElem == null) return Text(message.textElem?.text ?? '');
+  final urls =
+      message.imageElem?.imageList
+          ?.where((i) => i?.type == 1)
+          .map((i) => i?.url ?? '') ??
+      [];
+  final uri = urls.isEmpty ? null : Uri.tryParse(urls.first);
+  if (uri == null || uri.scheme != 'https' || uri.host.isEmpty) {
+    return const Text('图片暂不可用');
+  }
+  return Image.network(
+    uri.toString(),
+    width: 176,
+    height: 176,
+    fit: BoxFit.contain,
+    cacheWidth: 528,
+    errorBuilder: (_, _, _) => const Text('图片加载失败'),
+  );
+}
 
 class _ChatConnection {
   final sdk = V2TIMManager();
@@ -170,13 +198,27 @@ class _ConversationListState extends State<_ConversationList> {
   }
 
   Future<List<V2TimConversation>> _load() async {
-    final result = await widget.sdk.v2TIMConversationManager
-        .getConversationList(nextSeq: '0', count: 50);
-    if (result.code != 0) throw const ApiException('暂时无法读取会话');
-    return (result.data?.conversationList ?? [])
-        .whereType<V2TimConversation>()
-        .where((conversation) => conversation.userID?.isNotEmpty == true)
-        .toList();
+    final chats = <V2TimConversation>[];
+    String next = '0';
+    final seen = <String>{};
+    while (seen.add(next)) {
+      final result = await widget.sdk.v2TIMConversationManager
+          .getConversationList(nextSeq: next, count: 50);
+      if (result.code != 0) throw const ApiException('暂时无法读取会话');
+      final data = result.data;
+      chats.addAll(
+        (data?.conversationList ?? []).whereType<V2TimConversation>().where(
+          (item) => item.userID?.isNotEmpty == true,
+        ),
+      );
+      if (data?.isFinished != false ||
+          data?.nextSeq?.isNotEmpty != true ||
+          !mounted) {
+        break;
+      }
+      next = data!.nextSeq!;
+    }
+    return chats;
   }
 
   @override
@@ -203,19 +245,27 @@ class _ConversationListState extends State<_ConversationList> {
             Card(
               child: ListTile(
                 title: Text(row.showName ?? row.userID!),
-                subtitle: Text(row.lastMessage?.textElem?.text ?? ''),
+                subtitle: Text(
+                  row.lastMessage?.imageElem != null
+                      ? '[图片]'
+                      : row.lastMessage?.textElem?.text ?? '',
+                ),
                 trailing: row.unreadCount != null && row.unreadCount! > 0
                     ? Text('${row.unreadCount} 条未读')
                     : null,
-                onTap: () => openPage(
-                  context,
-                  Scaffold(
-                    appBar: AppBar(title: Text(row.showName ?? '站内消息')),
-                    body: SafeArea(
-                      child: _Conversation(widget.sdk, row.userID!),
+                onTap: () async {
+                  await Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => Scaffold(
+                        appBar: AppBar(title: Text(row.showName ?? '站内消息')),
+                        body: SafeArea(
+                          child: _Conversation(widget.sdk, row.userID!),
+                        ),
+                      ),
                     ),
-                  ),
-                ),
+                  );
+                  if (mounted) setState(() => _conversations = _load());
+                },
               ),
             ),
         ],
@@ -281,15 +331,31 @@ class _ConversationState extends State<_Conversation> {
           );
     }
     return (result.data ?? [])
-        .where((message) => message.textElem?.text != null)
+        .where(
+          (message) =>
+              message.textElem?.text != null || message.imageElem != null,
+        )
         .toList();
   }
 
-  Future<void> _send() async {
+  Future<void> _image() async {
+    final image = await ImagePicker().pickImage(
+      source: ImageSource.gallery,
+      maxWidth: 2048,
+      maxHeight: 2048,
+      imageQuality: 85,
+      requestFullMetadata: false,
+    );
+    if (image != null && mounted) await _send(image.path);
+  }
+
+  Future<void> _send([String? path]) async {
     final text = _input.text.trim();
-    if (text.isEmpty) return;
+    if (text.isEmpty && path == null) return;
     final manager = widget.sdk.v2TIMMessageManager;
-    final created = await manager.createTextMessage(text: text);
+    final created = path == null
+        ? await manager.createTextMessage(text: text)
+        : await manager.createImageMessage(imagePath: path);
     final message = created.data?.messageInfo;
     if (created.code != 0 || message == null || !mounted) {
       throw const ApiException('暂时无法准备消息');
@@ -299,9 +365,9 @@ class _ConversationState extends State<_Conversation> {
       receiver: widget.peer,
       groupID: '',
     );
-    if (response.code != 0) throw const ApiException('消息发送失败，请稍后再试');
+    if (response.code != 0) throw ApiException(sendError(response.code));
     if (!mounted) return;
-    if (_input.text.trim() == text) _input.clear();
+    if (path == null && _input.text.trim() == text) _input.clear();
     setState(() => _history = _load());
   }
 
@@ -334,7 +400,7 @@ class _ConversationState extends State<_Conversation> {
                   child: Card(
                     child: Padding(
                       padding: const EdgeInsets.all(10),
-                      child: Text(message.textElem?.text ?? ''),
+                      child: _bubble(message),
                     ),
                   ),
                 );
@@ -358,6 +424,8 @@ class _ConversationState extends State<_Conversation> {
               ),
             ),
             const SizedBox(width: 8),
+            SubmitButton('图片', _image, outlined: true),
+            const SizedBox(width: 4),
             SubmitButton('发送', _send),
           ],
         ),

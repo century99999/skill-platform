@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'api.dart';
+import 'payments.dart';
 import 'appearance.dart';
 import 'compliance.dart';
 import 'discovery.dart';
@@ -59,6 +60,12 @@ class MinePage extends ConsumerWidget {
               Icons.account_balance_wallet_outlined,
               '钱包与提现',
               const WalletPage(),
+            ),
+            _entry(
+              context,
+              Icons.stars_outlined,
+              '虚拟币与 VIP',
+              const DigitalShop(),
             ),
             _entry(context, Icons.handyman_outlined, '我的技能', const MySkills()),
             _entry(
@@ -828,6 +835,15 @@ class SettingsPage extends ConsumerWidget {
         trailing: const Icon(Icons.chevron_right),
         onTap: () => openPage(context, const ThirdPartySdkListPage()),
       ),
+      for (final entry in const {'expert': '达人服务协议', 'coin': '虚拟币规则'}.entries)
+        ListTile(
+          title: Text(entry.value),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => openPage(
+            context,
+            AgreementSummaryPage(type: entry.key, title: entry.value),
+          ),
+        ),
       ListTile(
         title: const Text('用户协议'),
         trailing: const Icon(Icons.chevron_right),

@@ -54,9 +54,15 @@ android {
     }
 
     defaultConfig {
-        applicationId = providers.environmentVariable("ANDROID_APPLICATION_ID").orNull
+        val appId = providers.environmentVariable("ANDROID_APPLICATION_ID").orNull
             ?.takeIf(String::isNotBlank) ?: "com.skillplatform.skill_platform"
+        applicationId = appId
         manifestPlaceholders["APP_CHANNEL"] = "official"
+        // JPush also accepts the public AppKey at setup after push consent.
+        manifestPlaceholders["JPUSH_PKGNAME"] = appId
+        manifestPlaceholders["JPUSH_CHANNEL"] = "skill-platform"
+        manifestPlaceholders["JPUSH_APPKEY"] =
+            providers.environmentVariable("JPUSH_APP_KEY").orNull?.trim().orEmpty()
         for (vendor in pushVendors) {
             for (field in vendorFields.getValue(vendor)) {
                 val value = requiredPushValue(field)

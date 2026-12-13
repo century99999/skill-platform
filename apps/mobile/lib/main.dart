@@ -1,9 +1,11 @@
-import 'package:flutter/foundation.dart';
+import 'oauth.dart';
+
 import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'api.dart';
+import 'payments.dart';
 import 'appearance.dart';
 import 'compliance.dart';
 import 'crash_reporter.dart';
@@ -13,12 +15,9 @@ import 'discovery.dart';
 import 'messages.dart';
 import 'mine.dart';
 import 'orders.dart';
+import 'risk.dart';
 import 'version_check.dart';
 import 'widgets.dart';
-
-const wechatLoginEnabled = bool.fromEnvironment('WECHAT_LOGIN_ENABLED');
-const appleLoginEnabled =
-    bool.fromEnvironment('APPLE_LOGIN_ENABLED') || wechatLoginEnabled;
 
 void main() => runApp(const ProviderScope(child: SkillPlatform()));
 
@@ -32,6 +31,7 @@ class SkillPlatform extends ConsumerWidget {
         ? ref.watch(sessionProvider.select((session) => session?.id))
         : null;
     return MaterialApp(
+      navigatorKey: ref.watch(navigatorProvider),
       key: ValueKey('$accepted:$user'),
       title: '技能平台',
       locale: const Locale('zh', 'CN'),
@@ -92,6 +92,7 @@ class _ConsentedShellState extends ConsumerState<_ConsentedShell> {
       );
     }
     if (user == null) return const LoginPage();
+    ref.watch(purchasesProvider);
     return const ProfileGate();
   }
 }
@@ -178,6 +179,11 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                     '本平台仅面向年满 18 周岁成年人提供服务',
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
+                  if (ref.watch(sessionStartupProvider).hasError)
+                    TextButton(
+                      onPressed: () => ref.invalidate(sessionStartupProvider),
+                      child: const Text('未能恢复登录，点此重试'),
+                    ),
                   const SizedBox(height: 20),
                   TextField(
                     controller: _phone,
@@ -241,31 +247,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                     }
                     await ref.read(apiProvider).login(_mobile(), code);
                   }),
-                  if (wechatLoginEnabled || appleLoginEnabled) ...[
-                    const SizedBox(height: 16),
-                    const Divider(),
-                    const SizedBox(height: 8),
-                    if (appleLoginEnabled &&
-                        (kIsWeb || defaultTargetPlatform == TargetPlatform.iOS))
-                      SubmitButton('通过 Apple 登录', () async {
-                        await ref
-                            .read(apiProvider)
-                            .call(
-                              'POST',
-                              '/auth/login/apple/nonce',
-                              authenticated: false,
-                            );
-                        throw const ApiException(
-                          '请在正式签名包配置 Sign in with Apple 后使用',
-                        );
-                      }, outlined: true),
-                    if (wechatLoginEnabled) ...[
-                      const SizedBox(height: 8),
-                      SubmitButton('微信登录', () async {
-                        throw const ApiException('请在正式发布包配置微信开放平台 AppID 后使用');
-                      }, outlined: true),
-                    ],
-                  ],
+                  const SocialLogin(),
                   const SizedBox(height: 16),
                   TextButtonTheme(
                     data: TextButtonThemeData(

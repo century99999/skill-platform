@@ -1,6 +1,6 @@
 # 上线检查清单（M10.7）
 
-生成日期：2026-12-11
+生成日期：2026-12-11，移动端复核更新于 2026-12-13
 关联文档：[开发进度](PROGRESS.md) · [安全检查与压测报告](SECURITY_REVIEW.md) · [运维手册](RUNBOOK.md) · [配置与凭证清单](CREDENTIALS_NEEDED.md) · [应用商店提审说明](APP_REVIEW_NOTES.md)
 
 > 勾选规则：仅对**已完成实测且有可复核证据**的工程准备项勾选 `[x]`；依赖真实云资源、商户凭证、预发 3 天观察期或应用商店账号的项保留 `[ ]`，由对应负责人在正式发版前逐项完成并签核。
@@ -11,12 +11,18 @@
 
 - [x] **本地质量门禁全绿（代码与镜像）**
   - 验证方式：运行 `pnpm format:check && pnpm lint && pnpm --filter @skill-platform/admin build && pnpm test && pnpm audit --prod && gitleaks detect --source .`，移动端运行 `flutter analyze && flutter test`。
-  - 当前证据：124 项后端测试（含生产启动自检拒绝 Mock/缺参/`/dev/*` 路由）、13 项 Flutter 测试、管理后台 Vite 生产构建、零生产依赖漏洞与零真实密钥泄漏均已通过。
+  - 12 月 13 日隔离库复测通过 129 项后端测试、管理端生产构建、lint、格式与 Flutter 分析。Flutter 默认与 Mock 各通过 39 项，另启用 M8_SMOKE 后 40 项全部通过。审计、密钥扫描和镜像结果沿用前次记录，本分支发布前应复核。
+- [x] **演示资料隔离的本地验证**。生产启动拒绝演示配置和带标记的账号库。未签名 iOS Release 在误传 MOCK_MODE=true 时仍通过 `python3 tool/check_release.py build/ios/iphoneos/Runner.app`。夹带种子电话、名称、服务文案或改名图集的四个测试包均被拒绝。
+- [ ] **复核本分支 GitHub Actions 的 Android Release 检查**。测试签名仅作构建检查。本机缺 Android SDK 和 Java，未生成 APK。发布前对签名 AAB、IPA 也执行相同扫描。
 - [ ] **GitHub 托管 CI 全绿与生产环境非 Mock 校验**
-  - 验证方式：绑定 GitHub 远端后推送并提 PR，确认 `.github/workflows/ci.yml`（Node 22/24 矩阵 + Admin + Flutter）全绿；在预发与生产容器启动后核对 `/health/ready` 返回 200、`/dev/*` 返回 404，且 `STORAGE_PROVIDER`、`SMS_PROVIDER`、`CONTENT_AUDIT_PROVIDER`、`FACE_VERIFY_PROVIDER`、`MAP_PROVIDER`、`IM_PROVIDER`、`PUSH_PROVIDER`、`PAYMENT_PROVIDER`、`APPLE_IAP_PROVIDER`、`OAUTH_PROVIDER` 均不为 `mock`。
+  - 验证方式：对本分支推送并提 PR 后，确认 `.github/workflows/ci.yml`（Node 22/24 矩阵 + Admin + Flutter）全绿；在预发与生产容器启动后核对 `/health/ready` 返回 200、`/dev/*` 返回 404，且 `STORAGE_PROVIDER`、`SMS_PROVIDER`、`CONTENT_AUDIT_PROVIDER`、`FACE_VERIFY_PROVIDER`、`MAP_PROVIDER`、`IM_PROVIDER`、`PUSH_PROVIDER`、`PAYMENT_PROVIDER`、`APPLE_IAP_PROVIDER`、`OAUTH_PROVIDER` 均不为 `mock`。
   - 责任人：运维及项目负责人。
 
 ## 2. 真实第三方服务沙箱与真实小额支付闭环
+
+- [x] **客户端接入与离线回归**。覆盖腾讯票据换票及幂等、微信和 Apple 首次绑定与再次登录及取消、支付状态轮询、数字商品去重、StoreKit 补报、协议离线回退和登录临时失败恢复。
+- [ ] **待凭证实测**。腾讯验证码真票据、微信 Universal Link 和 Android 签名回跳、Apple nonce 与绑定、双端收银台及延迟通知、StoreKit 2 沙箱商品与中断重启、腾讯 IM 图片及未读和拉黑。逐项证据记入 [PROGRESS.md](PROGRESS.md)。
+- [x] **聊天方案确认**。项目负责人已确认使用腾讯 Chat SDK 简化版。双设备图片、未读和拉黑仍需在真机验收。
 
 - [x] **10 类第三方服务真实适配器与录制报文单元测试完成**
   - 验证方式：运行 `apps/api/test/tencent-storage.test.ts`、`tencent-services.test.ts`、`tencent-im-push.test.ts`、`wechat-pay.test.ts`、`live-provider-accounts.test.ts`、`social-benefits.test.ts`（涵盖重复回调、乱序回调、金额篡改、验签失败与分账/退款重试）。
@@ -61,7 +67,7 @@
 ## 7. 正式协议链接与合规文案
 
 - [x] **后端协议配置接口与 App 内隐私清单页面已就绪**
-  - 验证方式：`GET /api/v1/agreements/:type` 支持 `user`、`privacy`、`expert`、`coin` 四类协议；App 内提供首次隐私政策与 18+ 提示弹窗、《个人信息收集清单》与《第三方 SDK 共享清单》。
+  - 验证方式：`GET /api/v1/agreements/:type` 支持 `user`、`privacy`、`expert`、`coin` 四类协议；同意前只读离线摘要，同意后在 App 内打开服务端 HTTPS 地址，加载失败可重试。App 内提供首次隐私政策与 18+ 提示弹窗、《个人信息收集清单》与《第三方 SDK 共享清单》。
 - [ ] **四份正式协议 HTTPS 链接配置到生产库**
   - 验证方式：将法务定稿的用户协议、隐私政策、达人服务协议、虚拟币规则正式 HTTPS URL 写入生产库 `app_configs.agreements`，逐一在浏览器和 App 中打开验证返回 HTTP 200 且内容无占位文字。
   - 责任人：法务及运营负责人。
@@ -72,8 +78,9 @@
   - 验证方式：生产模式下 `AdminGuard` 与 `AdminAuthService` 强制校验 `totp_secret_enc` 和 `mfa_verified_at`；已提供 `node apps/api/dist/admin-account.js create|rotate` 运维命令（见 [RUNBOOK.md](RUNBOOK.md)），开发种子脚本 `db/seeds/0001_development.sql` 禁止在生产执行。
 - [ ] **生产库核查：全部管理员已开启 TOTP 且开发种子账号不存在**
   - 验证方式：在生产数据库执行查询确认：
-    1. `SELECT username, role, totp_secret_enc IS NOT NULL AS has_totp FROM admin_accounts;` 全部为 `true`；
-    2. `SELECT count(*) FROM admin_accounts WHERE username IN ('admin', 'reviewer', 'finance', 'support');`（默认种子管理员）与开发种子手机号账号计数均为 `0`。
+    1. `SELECT count(*) FROM development_accounts;` 必须为 0。先应用迁移 0017 和 0018。
+    2. `SELECT username, role, totp_secret_enc IS NOT NULL AS has_totp FROM admin_accounts;` 全部为 `true`；
+    3. `SELECT count(*) FROM admin_accounts WHERE username IN ('admin', 'reviewer', 'finance', 'support');`（默认种子管理员）与开发种子手机号账号计数均为 `0`。
   - 责任人：运维及安全负责人。
 
 ## 9. App 双端提审材料与打包

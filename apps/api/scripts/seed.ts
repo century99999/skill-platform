@@ -75,6 +75,10 @@ async function seed() {
           account.expert,
         ],
       );
+      await client.query(
+        "insert into development_accounts(user_id,source) select id,'seed' from users where phone_hash=$1 on conflict do nothing",
+        [phoneHash],
+      );
       if ('username' in account) {
         await client.query(
           `insert into admin_accounts (user_id, username, password_hash, role)

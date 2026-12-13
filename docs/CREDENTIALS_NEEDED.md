@@ -71,6 +71,8 @@ COS 子账号需能调用 STS `GetFederationToken`，并对所配存储桶的 `u
 
 App Store Sales and Trends 日报只有 SKU 汇总，逐笔交易和退款以 Apple Server API 和已验签通知为依据。凭证启用后需完成两套环境的交易、续订和退款测试。[Apple 汇总日报格式](https://developer.apple.com/help/app-store-connect/reference/reporting/summary-sales-report/)
 
+Android 清单的极光包名取自应用 ID，渠道与客户端 setup 一致。构建可注入公开的 `JPUSH_APP_KEY`，未配置时留空，由客户端在用户授权推送后使用服务端返回的 AppKey。仅服务端保存 Master Secret。
+
 Android 厂商构建可通过 `JPUSH_ANDROID_VENDORS` 指定要打入的厂商 SDK。小米使用 `XIAOMI_APPID`、`XIAOMI_APPKEY`，vivo 使用 `VIVO_APPID`、`VIVO_APPKEY`，OPPO 使用 `OPPO_APPID`、`OPPO_APPKEY`、`OPPO_APPSECRET`、`OPPO_PUSH_AAR`，荣耀使用 `HONOR_APPID`、`HONOR_PUSH_AAR`。华为使用应用对应的 `android/app/agconnect-services.json`。移动端负责人从厂商控制台申请，构建时注入，真机验收所选通道。[极光厂商集成指南](https://docs.jiguang.cn/jpush/client/Android/android_3rd_guide)
 
 商户开通后，财务按商户控制台显示的获批比例分别设置 `WECHAT_PAY_MAX_SPLIT_BPS`、`ALIPAY_MAX_SPLIT_BPS`，单位为万分比。
@@ -95,3 +97,20 @@ Android 厂商构建可通过 `JPUSH_ANDROID_VENDORS` 指定要打入的厂商 S
 | 移动端崩溃上报 DSN                                          | Sentry 或兼容服务移动端独立项目                                | 构建参数 `--dart-define=SENTRY_DSN=...`（留空时关闭）                                                                                     | 运维负责人         |
 | 正式用户协议、隐私政策、达人服务协议、虚拟币规则 HTTPS 链接 | 法务定稿并托管到正式域名                                       | 数据库 `app_configs` 的 `agreements` 配置项                                                                                               | 法务及运营负责人   |
 | 软著 / APP ICP 备案、各渠道开发者账号与提审演示白名单账号   | 工信部备案系统、Apple / 华为 / 小米 / OPPO / vivo / 应用宝后台 | 应用市场后台与 [提审说明](APP_REVIEW_NOTES.md)                                                                                            | 项目及运营负责人   |
+
+## M10 App 1 · 腾讯验证码
+
+在腾讯验证码控制台开通 Web 验证，配置 `API_ORIGIN` 所在 HTTPS 域名。Flutter 编译参数传入公开的 `TENCENT_CAPTCHA_APP_ID` 和 `API_ORIGIN`，应用密钥和 CAM 凭证只在服务端配置。提供可测域名、应用 ID 与沙箱账号，验证过期、重试和取消。
+
+## M10 App 2 · 微信和 Apple 登录
+
+- 待凭证实测。配置微信开放平台 AppID、Android 正式 ANDROID_APPLICATION_ID 与签名证书 MD5、iOS Bundle ID 和 Team ID、Universal Link（HTTPS，以 / 结尾），部署 apple-app-site-association。Android 沿用签名环境变量，微信的回调 Activity 由插件按 applicationId 合并。
+- 在未跟踪的 ios/Flutter/Providers.xcconfig 填写 WECHAT_LOGIN_APP_ID 和 WECHAT_LINK_HOST（仅域名）。Dart 编译参数传同一 AppID、WECHAT_UNIVERSAL_LINK 和登录开关。Apple 开发者后台启用 Sign in with Apple、Associated Domains 并更新描述文件，服务端配置 APPLE_LOGIN_AUDIENCES 和微信密钥。
+
+## M10 App 3 · 支付与内购
+
+- 待凭证实测。需要与登录一致的微信 AppID、APP 支付及分账权限，支付宝 APP 支付和分账权限、签名与回调域名，确认支付宝回跳 Scheme 为 Bundle ID 加 .alipay。Apple 需启用 In-App Purchase、配置与数据库一致的商品 ID、订阅组、沙箱账号和通知地址。测试待批准、断网杀进程、退款、续订和渠道账单。
+
+## M10 App 4 · 正式协议和聊天
+
+- 提供法务定稿的 user、privacy、expert、coin 四份 HTTPS 静态页面，配置 app_configs.agreements。提供腾讯 IM 测试应用，配置发送前后回调、审核策略及黑名单错误提示，核对实际图片域名。待凭证实测。

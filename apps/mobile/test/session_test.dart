@@ -19,6 +19,7 @@ void main() {
       credentials: () => session,
       change: (next) => session = next,
       tokens: store,
+      ticket: () async => 'mock-safe',
       dio: fakeDio(respond),
     );
     addTearDown(api.close);
@@ -142,4 +143,82 @@ void main() {
     expect(store.token, isNull);
     expect(session, isNull);
   });
+
+  test(
+    'temporary failure keeps token; concurrent restore retries rotate once',
+    () async {
+      store.token = 'refresh-old';
+      var count = 0;
+      final api = client((r) async {
+        if (++count == 1) throw rejected(r, 503);
+        return success(r, sessionData('new'));
+      });
+      await expectLater(api.restore(), throwsA(isA<ApiException>()));
+      expect(store.token, 'refresh-old');
+      await Future.wait([api.restore(), api.restore()]);
+      expect(count, 2);
+      expect(store.token, 'refresh-new');
+    },
+  );
+  test('secure storage locked before read or after rotation can retry without reusing a revoked token', () async {
+    final locked = LockedStore();
+    store = locked;
+    var calls = 0;
+    final api = client((r) async {
+      calls++;
+      return success(r, sessionData('saved'));
+    });
+    await expectLater(api.restore(), throwsStateError);
+    expect(calls, 0);
+    expect(store.token, 'refresh-old');
+    locked.canRead = true;
+    await expectLater(api.restore(), throwsA(isA<ApiException>()));
+    expect(session, isNull);
+    locked.canWrite = true;
+    await api.restore();
+    expect(calls, 1);
+    expect(store.token, 'refresh-saved');
+    expect(session?.id, '42');
+  });
+  for (final expired in [true, false]) {
+    test(
+      'stale startup result (expired=$expired) cannot overwrite a new login',
+      () async {
+        store.token = 'refresh-old';
+        final entered = Completer<void>(), release = Completer<void>();
+        final api = client((r) async {
+          if (r.path.endsWith('/refresh')) {
+            entered.complete();
+            await release.future;
+            if (expired) throw rejected(r, 401);
+            return success(r, sessionData('stale'));
+          }
+          return success(r, {...sessionData('other'), 'user_id': '43'});
+        });
+        final old = api.restore();
+        await entered.future;
+        await api.login('19900000002', '123456');
+        release.complete();
+        await old;
+        expect(session?.id, '43');
+        expect(store.token, 'refresh-other');
+      },
+    );
+  }
+}
+
+class LockedStore extends MemoryRefreshTokenStore {
+  LockedStore() : super('refresh-old');
+  bool canRead = false, canWrite = false;
+  @override
+  Future<String?> read() async {
+    if (!canRead) throw StateError('locked');
+    return super.read();
+  }
+
+  @override
+  Future<void> write(String token) async {
+    if (!canWrite) throw StateError('locked');
+    await super.write(token);
+  }
 }

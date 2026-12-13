@@ -4,7 +4,7 @@ import 'package:skill_platform/api.dart';
 import 'package:skill_platform/user_avatar.dart';
 
 void main() {
-  test('portrait references stay inside the two bundled atlases', () {
+  test('portrait references stay inside the two development atlases', () {
     for (var i = 0; i < 32; i++) {
       expect(demoPortraitIndex('asset://demo-avatar/$i'), i);
     }
@@ -37,10 +37,7 @@ void main() {
         ),
       );
       await tester.pumpAndSettle();
-      expect(
-        find.byIcon(Icons.person_outline),
-        findsNWidgets(demoMode ? 1 : 5),
-      );
+      expect(find.byType(CircleAvatar), findsNWidgets(demoMode ? 1 : 5));
       if (demoMode) {
         expect(find.byType(Image), findsNWidgets(4));
         final cells = tester.widgetList<FractionallySizedBox>(
@@ -56,8 +53,8 @@ void main() {
           Alignment.bottomRight,
         ]);
         final images = tester.widgetList<Image>(find.byType(Image));
-        expect(images.map((i) => (i.image as AssetImage).assetName), [
-          for (final sheet in [0, 0, 1, 1]) 'assets/demo/portraits-$sheet.png',
+        expect(images.map((i) => (i.image as NetworkImage).url), [
+          for (final sheet in [0, 0, 1, 1]) '$apiOrigin/dev/portraits/$sheet',
         ]);
       } else {
         expect(find.byType(Image), findsNothing);

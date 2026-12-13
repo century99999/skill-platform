@@ -96,7 +96,7 @@ class MockOAuthProvider implements OAuthProvider {
 class MockDeviceRiskProvider implements DeviceRiskProvider {
   async verify(token: string | undefined) {
     if (token && token !== 'mock-safe') {
-      throw new ApiError(40302, '设备校验失败');
+      throw new ApiError(40303, '设备校验失败');
     }
   }
 }
@@ -110,7 +110,7 @@ export class TencentDeviceRiskProvider implements DeviceRiskProvider {
 
   async verify(token: string | undefined, ip: string) {
     const match = token && /^([A-Za-z0-9_-]{10,1024})\.([A-Za-z0-9_-]{1,128})$/.exec(token);
-    if (!match) throw new ApiError(40302, '请先完成安全验证');
+    if (!match || match[1].startsWith('trerror')) throw new ApiError(40303, '请先完成安全验证');
     let result: { CaptchaCode?: number };
     try {
       result = await this.api.call({
@@ -129,7 +129,7 @@ export class TencentDeviceRiskProvider implements DeviceRiskProvider {
     } catch {
       throw new ApiError(50000, '安全验证暂不可用');
     }
-    if (result.CaptchaCode !== 1) throw new ApiError(40302, '验证已失效，请重新完成安全验证');
+    if (result.CaptchaCode !== 1) throw new ApiError(40303, '验证已失效，请重新完成安全验证');
   }
 }
 

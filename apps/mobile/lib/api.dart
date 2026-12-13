@@ -5,6 +5,7 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'refresh_token_store.dart';
+import 'risk.dart';
 
 typedef Record = Map<String, dynamic>;
 
@@ -21,7 +22,7 @@ String money(Object? cents) {
 }
 
 const demoMode = kDebugMode && bool.fromEnvironment('MOCK_MODE');
-String get _baseUrl {
+String get apiOrigin {
   const configured = String.fromEnvironment('API_ORIGIN');
   if (configured.isNotEmpty) {
     final uri = Uri.tryParse(configured);
@@ -39,9 +40,10 @@ String get _baseUrl {
 }
 
 class ApiException implements Exception {
-  const ApiException(this.message, [this.status]);
+  const ApiException(this.message, [this.status, this.code]);
   final String message;
   final int? status;
+  final int? code;
   @override
   String toString() => message;
 }
@@ -68,6 +70,7 @@ final apiProvider = Provider<SkillApi>((ref) {
     credentials: () => ref.read(sessionProvider),
     change: ref.read(sessionProvider.notifier).set,
     tokens: ref.watch(refreshTokenStoreProvider),
+    ticket: () => challenge(ref.read(navigatorProvider)),
   );
   ref.onDispose(api.close);
   return api;
@@ -114,20 +117,38 @@ class SkillApi {
     required this.change,
     required this.tokens,
     Dio? dio,
+    this.ticket = challenge,
   }) : _dio =
            dio ??
            Dio(
              BaseOptions(
-               baseUrl: _baseUrl,
+               baseUrl: apiOrigin,
                connectTimeout: const Duration(seconds: 8),
                receiveTimeout: const Duration(seconds: 15),
              ),
            );
   final Dio _dio;
+  final Future<String> Function() ticket;
   final Session? Function() credentials;
   final void Function(Session?) change;
   final RefreshTokenStore tokens;
-  Future<Session?>? _refresh;
+  final _refresh = <String, Future<Session?>>{};
+  Future<void>? _restoring;
+  Future<void> _changes = Future.value();
+  Session? _unsaved;
+  int _generation = 0;
+  Future<void> _serialize(Future<void> Function() work) {
+    final result = _changes.then((_) => work());
+    _changes = result.catchError((Object _) {});
+    return result;
+  }
+
+  int _beginLogin() {
+    if (_logout != null) throw const ApiException('正在退出，请稍后重试');
+    _unsaved = null;
+    return ++_generation;
+  }
+
   Future<void>? _logout;
   final _random = Random.secure();
 
@@ -137,17 +158,32 @@ class SkillApi {
     (_) => _random.nextInt(256).toRadixString(16).padLeft(2, '0'),
   ).join();
 
-  Future<void> restore() async {
+  Future<void> restore() =>
+      _restoring ??= _restore().whenComplete(() => _restoring = null);
+  Future<void> _restore() async {
+    if (credentials() != null || _logout != null) return;
+    final generation = _generation;
+    final unsaved = _unsaved;
+    if (unsaved != null) {
+      await _save(unsaved, generation);
+      return;
+    }
     final token = await tokens.read();
-    if (token == null) return;
+    if (token == null || generation != _generation) return;
     try {
-      await _save(await _refreshSession(token));
-    } on ApiException {
-      await _clear();
+      final next = await _refreshSession(token);
+      if (generation == _generation) {
+        await _save(next, generation, recoverable: true);
+      }
+    } on ApiException catch (error) {
+      if (generation != _generation) return;
+      if (error.status != 401 && error.code != 40101) rethrow;
+      await _clear(generation);
     }
   }
 
   Future<Session> login(String phone, String code) async {
+    final generation = _beginLogin();
     final session = Session.from(
       object(
         await call(
@@ -158,8 +194,28 @@ class SkillApi {
         ),
       ),
     );
-    await _save(session);
+    await _save(session, generation);
     return session;
+  }
+
+  Future<String?> socialLogin(String provider, Record data) async {
+    final generation = _beginLogin();
+    final result = object(
+      await call(
+        'POST',
+        '/auth/login/$provider',
+        data: data,
+        authenticated: false,
+      ),
+    );
+    if (generation != _generation) throw const ApiException('登录已取消');
+    if (result['need_bind_phone'] == true) {
+      final token = str(result, 'bind_token');
+      if (token.isEmpty) throw const ApiException('绑定请求已失效');
+      return token;
+    }
+    await _save(Session.from(result), generation);
+    return null;
   }
 
   Future<void> logout() => _logout ??= _signOut().whenComplete(() {
@@ -167,7 +223,7 @@ class SkillApi {
   });
 
   Future<void> _signOut() async {
-    final pending = _refresh;
+    final pending = _refresh[credentials()?.refresh];
     if (pending != null) {
       try {
         await pending;
@@ -177,7 +233,7 @@ class SkillApi {
     }
     final session = credentials();
     try {
-      await _clear();
+      await _clear(++_generation);
     } finally {
       if (session != null) await _revoke(session);
     }
@@ -201,18 +257,32 @@ class SkillApi {
     }
   }
 
-  Future<void> _save(Session session) async {
-    await tokens.write(session.refresh);
+  Future<void> _save(
+    Session session,
+    int generation, {
+    bool recoverable = false,
+  }) => _serialize(() async {
+    if (generation != _generation) throw const ApiException('登录已取消');
+    if (recoverable) _unsaved = session;
+    try {
+      await tokens.write(session.refresh);
+    } catch (_) {
+      throw const ApiException('无法保存登录状态，请解锁设备后重试');
+    }
+    if (generation != _generation) throw const ApiException('登录已取消');
+    _unsaved = null;
     change(session);
-  }
+  });
 
-  Future<void> _clear() async {
+  Future<void> _clear(int generation) => _serialize(() async {
+    if (generation != _generation) return;
+    _unsaved = null;
     try {
       await tokens.clear();
     } finally {
-      change(null);
+      if (generation == _generation) change(null);
     }
-  }
+  });
 
   Future<Session> _refreshSession(String token) async => Session.from(
     object(
@@ -252,29 +322,37 @@ class SkillApi {
     if (development && !demoMode) throw const ApiException('模拟服务仅在开发模式可用');
     final session = authenticated ? credentials() : null;
     if (authenticated && session == null) throw const ApiException('请登录', 401);
-    try {
-      return await _send(
-        method,
-        path,
-        session,
-        query,
-        data,
-        idempotency,
-        development,
-      );
-    } on ApiException catch (error) {
-      if (session == null || error.status != 401) rethrow;
-      final updated = await _renew(session);
-      if (updated == null || _logout != null) rethrow;
-      return _send(
-        method,
-        path,
-        updated,
-        query,
-        data,
-        idempotency,
-        development,
-      );
+    final guarded = protectedRequest(method, path);
+    var current = session;
+    var refreshed = false;
+    var challenged = false;
+    while (true) {
+      final proof = guarded ? await ticket() : null;
+      if (current != null &&
+          (credentials()?.id != current.id || _logout != null)) {
+        throw const ApiException('登录状态已改变', 401);
+      }
+      try {
+        return await _send(
+          method,
+          path,
+          current,
+          query,
+          data,
+          idempotency,
+          development,
+          proof,
+        );
+      } on ApiException catch (error) {
+        if (guarded && error.code == 40303 && !challenged) {
+          challenged = true;
+          continue;
+        }
+        if (current == null || error.status != 401 || refreshed) rethrow;
+        refreshed = true;
+        current = await _renew(current);
+        if (current == null || _logout != null) rethrow;
+      }
     }
   }
 
@@ -284,25 +362,27 @@ class SkillApi {
       return null;
     }
     if (current.access != previous.access) return current;
-    final pending = _refresh;
+    final generation = _generation;
+    final pending = _refresh[previous.refresh];
     if (pending != null) return pending;
     final renewal = () async {
       try {
-        final next = await _refreshSession(previous.refresh);
+        final next = _unsaved ?? await _refreshSession(previous.refresh);
+        if (next.id != previous.id || generation != _generation) return null;
         if (credentials()?.access != previous.access) return null;
-        await _save(next);
+        await _save(next, generation, recoverable: true);
         return next;
       } on ApiException catch (error) {
         if (error.status != 401) rethrow;
-        if (credentials()?.access == previous.access) await _clear();
+        if (credentials()?.access == previous.access) await _clear(generation);
         return null;
       }
     }();
-    _refresh = renewal;
+    _refresh[previous.refresh] = renewal;
     try {
       return await renewal;
     } finally {
-      _refresh = null;
+      _refresh.remove(previous.refresh);
     }
   }
 
@@ -313,8 +393,9 @@ class SkillApi {
     Record? query,
     Record? data,
     String? id,
-    bool development,
-  ) async {
+    bool development, [
+    String? proof,
+  ]) async {
     try {
       final response = await _dio.request<dynamic>(
         development ? path : '/api/v1$path',
@@ -324,12 +405,20 @@ class SkillApi {
           method: method,
           headers: {
             if (session != null) 'Authorization': 'Bearer ${session.access}',
+            'X-Mobile-Mode': demoMode ? 'mock-debug' : 'normal',
             'Idempotency-Key': ?id,
+            'X-Device-Risk-Token': ?proof,
           },
         ),
       );
       final body = object(response.data);
-      if (body['code'] != 0) throw ApiException(str(body, 'message'));
+      if (body['code'] != 0) {
+        throw ApiException(
+          str(body, 'message'),
+          null,
+          int.tryParse('${body['code']}'),
+        );
+      }
       return body['data'];
     } on DioException catch (error) {
       final body = object(error.response?.data);
@@ -337,6 +426,7 @@ class SkillApi {
       throw ApiException(
         message.isEmpty ? '请求失败，请检查网络后重试' : message,
         error.response?.statusCode,
+        int.tryParse('${body['code']}'),
       );
     }
   }

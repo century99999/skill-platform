@@ -1,6 +1,15 @@
 {
   "pins" : [
     {
+      "identity" : "alipaysdk-spm",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/JarvanMo/AliPaySDK-SPM.git",
+      "state" : {
+        "revision" : "61485eb20bdf3fcf69ee69d047a8bab13454608f",
+        "version" : "15.8.42"
+      }
+    },
+    {
       "identity" : "chat_sdk_swiftpm",
       "kind" : "remoteSourceControl",
       "location" : "https://github.com/Tencent-RTC/Chat_SDK_SwiftPM.git",
@@ -25,6 +34,15 @@
       "state" : {
         "revision" : "6f594516dd436d20851dd0261e87341270b4c9b0",
         "version" : "6.3.0"
+      }
+    },
+    {
+      "identity" : "wechatopensdk-spm",
+      "kind" : "remoteSourceControl",
+      "location" : "https://github.com/JarvanMo/WechatOpenSDK-SPM",
+      "state" : {
+        "revision" : "7361cbc8415621836052b68006a4a3e6c988255c",
+        "version" : "2.0.8"
       }
     }
   ],
