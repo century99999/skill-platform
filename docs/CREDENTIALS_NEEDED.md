@@ -71,6 +71,8 @@ COS 子账号需能调用 STS `GetFederationToken`，并对所配存储桶的 `u
 
 App Store Sales and Trends 日报只有 SKU 汇总，逐笔交易和退款以 Apple Server API 和已验签通知为依据。凭证启用后需完成两套环境的交易、续订和退款测试。[Apple 汇总日报格式](https://developer.apple.com/help/app-store-connect/reference/reporting/summary-sales-report/)
 
+Android 清单的极光包名取自应用 ID，渠道与客户端 setup 一致。构建可注入公开的 `JPUSH_APP_KEY`，未配置时留空，由客户端在用户授权推送后使用服务端返回的 AppKey。仅服务端保存 Master Secret。
+
 Android 厂商构建可通过 `JPUSH_ANDROID_VENDORS` 指定要打入的厂商 SDK。小米使用 `XIAOMI_APPID`、`XIAOMI_APPKEY`，vivo 使用 `VIVO_APPID`、`VIVO_APPKEY`，OPPO 使用 `OPPO_APPID`、`OPPO_APPKEY`、`OPPO_APPSECRET`、`OPPO_PUSH_AAR`，荣耀使用 `HONOR_APPID`、`HONOR_PUSH_AAR`。华为使用应用对应的 `android/app/agconnect-services.json`。移动端负责人从厂商控制台申请，构建时注入，真机验收所选通道。[极光厂商集成指南](https://docs.jiguang.cn/jpush/client/Android/android_3rd_guide)
 
 商户开通后，财务按商户控制台显示的获批比例分别设置 `WECHAT_PAY_MAX_SPLIT_BPS`、`ALIPAY_MAX_SPLIT_BPS`，单位为万分比。
