@@ -13,7 +13,9 @@
 
 ## 发布和回滚
 
-合并至 `main` 后，Release 工作流复用 CI，构建并推送 API 和后台镜像，再逐台更新预发。正式放版前推送 `v*` 标签，等标签的 CI 和镜像构建通过，在 Release 工作流填该标签发起正式部署。GitHub 的 `production` 环境由负责人配置独立审核人和受保护分支。上线前用测试标签验证工作流会等待人工审批。
+首次推送到 `main` 时，默认只运行 CI。预发节点和部署密钥就绪后，在 GitHub 仓库的 Settings → Secrets and variables → Actions → Variables 中将仓库变量 `ENABLE_STAGING_DEPLOY` 设为 `true`。此后推送到 `main` 时，Release 工作流复用 CI，构建并推送 API 和后台镜像，再逐台更新预发。
+
+正式放版前推送 `v*` 标签，等标签的 CI 和镜像构建通过，在 Release 工作流填该标签发起正式部署。标签构建和手动生产部署独立于预发开关。GitHub 的 `production` 环境由负责人配置独立审核人和受保护分支。上线前用测试标签验证工作流会等待人工审批。
 
 镜像部署以 GHCR 摘要为准。每台机器拉取镜像，执行数据库迁移，再替换容器并等待健康检查。迁移包含数据库级互斥锁。当前镜像与上一组健康镜像记录在节点 `state/current.env` 和 `state/previous.env`。一台节点出错时，部署脚本恢复该节点，滚动脚本回滚已更新的其他节点。第一次上线失败时应先从 CLB 摘除该节点，再修复配置。
 
