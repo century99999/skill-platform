@@ -13,7 +13,7 @@ import type { ApiRequest } from '../src/common/http';
 
 const load = createRequire(import.meta.url);
 const { createApp } = load('../dist/app.js') as typeof import('../src/app');
-const { rejectDevRoutes, validateProduction } = load(
+const { rejectDevRoutes, validateProduction, rejectDevelopmentData } = load(
   '../dist/common/production.js',
 ) as typeof import('../src/common/production');
 const { redactLog, writeProductionLog } = load(
@@ -216,6 +216,27 @@ describe('M10.2 HTTP guards and observability', () => {
     await app.init();
   });
   afterAll(() => app?.close());
+
+  it('rejects demo configuration and the seeded database in production', async () => {
+    for (const item of [
+      { MOCK_MODE: 'true' },
+      { DEMO_ACCOUNTS: '1' },
+      { PROFILE: 'asset://demo-avatar/4' },
+      { APP_USER: '19900000001' },
+    ]) {
+      expect(() => validateProduction({ ...productionEnv(), ...item })).toThrow(
+        'development configuration',
+      );
+    }
+    const { Database } = load(
+      '../dist/common/database.js',
+    ) as typeof import('../src/common/database');
+    await expect(rejectDevelopmentData(app.get(Database))).rejects.toThrow('development accounts');
+    await request(app.getHttpServer())
+      .get('/dev/portraits/0')
+      .set('X-Mobile-Mode', 'mock-debug')
+      .expect(404);
+  });
 
   it('reports liveness when readiness loses Redis', async () => {
     const redis = vi

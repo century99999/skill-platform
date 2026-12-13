@@ -1,3 +1,4 @@
+import type { Database } from './database';
 import { PATH_METADATA } from '@nestjs/common/constants';
 import { ModulesContainer } from '@nestjs/core';
 
@@ -97,6 +98,14 @@ export function validateProduction(env = process.env) {
   if (env.NODE_ENV !== 'production') return;
   const issues = new Set<string>();
   for (const [key, value] of Object.entries(env)) {
+    if (
+      (/^(MOCK_MODE|M8_SMOKE|DEMO_MODE|DEMO_ACCOUNTS?|DEMO_PROFILES|SEED_DEMO)$/i.test(key) &&
+        value &&
+        !/^(0|false)$/i.test(value.trim())) ||
+      value?.includes('asset://demo-avatar/') ||
+      /(?:^|\D)1990000000[1-6](?:$|\D)/.test(value ?? '')
+    )
+      issues.add(`${key} contains development configuration`);
     if (/_PROVIDER$/.test(key) && value?.trim().toLowerCase() === 'mock') {
       issues.add(`${key} cannot use mock`);
     }
@@ -208,6 +217,24 @@ export function validateProduction(env = process.env) {
     issues.add('Field and request-signing secrets must be distinct');
   }
   if (issues.size) throw new StartupConfigError([...issues]);
+}
+
+export async function rejectDevelopmentData(db: Database) {
+  const marker = await db
+    .selectFrom('development_accounts')
+    .select('user_id')
+    .limit(1)
+    .executeTakeFirst();
+  if (
+    marker ||
+    (await db
+      .selectFrom('users')
+      .select('id')
+      .where('avatar_url', 'like', 'asset://demo-avatar/%')
+      .limit(1)
+      .executeTakeFirst())
+  )
+    throw new StartupConfigError(['development accounts in database']);
 }
 
 function paths(target: object) {

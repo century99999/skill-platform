@@ -22,7 +22,7 @@ String money(Object? cents) {
 }
 
 const demoMode = kDebugMode && bool.fromEnvironment('MOCK_MODE');
-String get _baseUrl {
+String get apiOrigin {
   const configured = String.fromEnvironment('API_ORIGIN');
   if (configured.isNotEmpty) {
     final uri = Uri.tryParse(configured);
@@ -122,7 +122,7 @@ class SkillApi {
            dio ??
            Dio(
              BaseOptions(
-               baseUrl: _baseUrl,
+               baseUrl: apiOrigin,
                connectTimeout: const Duration(seconds: 8),
                receiveTimeout: const Duration(seconds: 15),
              ),
@@ -405,6 +405,7 @@ class SkillApi {
           method: method,
           headers: {
             if (session != null) 'Authorization': 'Bearer ${session.access}',
+            'X-Mobile-Mode': demoMode ? 'mock-debug' : 'normal',
             'Idempotency-Key': ?id,
             'X-Device-Risk-Token': ?proof,
           },

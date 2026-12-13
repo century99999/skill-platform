@@ -80,6 +80,10 @@ async function main() {
         : family + personal;
       names.add(nickname);
       const avatar = portraits.pop()!;
+      await db.query(
+        "insert into development_accounts(user_id,source) values($1,'demo') on conflict do nothing",
+        [row.id],
+      );
       await db.query('update users set nickname=$1, avatar_url=$2, updated_at=now() where id=$3', [
         nickname,
         avatar,

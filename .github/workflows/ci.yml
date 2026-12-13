@@ -93,3 +93,11 @@ jobs:
       - run: flutter pub get --enforce-lockfile
       - run: flutter analyze --no-pub
       - run: flutter test --no-pub
+      - run: flutter test --no-pub --dart-define=MOCK_MODE=true
+      - name: Verify a test-signed Android Release excludes demo fixtures
+        env:
+          ANDROID_ALLOW_TEST_SIGNING: 'true'
+        run: |
+          python3 tool/test_check_release.py
+          flutter build apk --flavor official --release --no-pub --target-platform android-arm64 --dart-define=MOCK_MODE=true --dart-define=API_ORIGIN=https://api.example.invalid
+          python3 tool/check_release.py build/app/outputs/flutter-apk/app-official-release.apk

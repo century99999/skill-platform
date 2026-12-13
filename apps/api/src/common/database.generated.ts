@@ -747,6 +747,7 @@ export interface Withdrawals {
 }
 
 export interface DB {
+  development_accounts: { user_id: Int8; source: string };
   account_deletions: AccountDeletions;
   admin_accounts: AdminAccounts;
   admin_audit_logs: AdminAuditLogs;

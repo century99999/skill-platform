@@ -85,7 +85,7 @@ class _SocialLoginState extends ConsumerState<SocialLogin> {
   @override
   void initState() {
     super.initState();
-    installed = widget.simulated;
+    installed = kDebugMode && widget.simulated;
     if (!installed && const bool.fromEnvironment('WECHAT_LOGIN_ENABLED')) {
       unawaited(check());
     }
@@ -138,7 +138,8 @@ class _SocialLoginState extends ConsumerState<SocialLogin> {
       if (!mounted) return;
       if (state.isEmpty) throw const ApiException('登录请求已失效');
       final authorize =
-          widget.authorize ?? (widget.simulated ? mock : nativeAuthorization);
+          widget.authorize ??
+          (kDebugMode && widget.simulated ? mock : nativeAuthorization);
       final proof = await authorize(provider, state);
       if (!mounted || proof == null) return;
       final result = await api.socialLogin(
@@ -159,7 +160,7 @@ class _SocialLoginState extends ConsumerState<SocialLogin> {
   @override
   Widget build(BuildContext context) {
     final apple =
-        widget.simulated ||
+        (kDebugMode && widget.simulated) ||
         (ios &&
             (installed ||
                 const bool.fromEnvironment('APPLE_LOGIN_ENABLED') ||

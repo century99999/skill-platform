@@ -2,7 +2,7 @@ import 'package:material_ui/material_ui.dart';
 
 import 'api.dart';
 
-/// Only the local development fixtures can select a cell in a bundled atlas.
+/// Only the local development fixtures can select a cell in a development atlas.
 int? demoPortraitIndex(String url) {
   final match = RegExp(r'^asset://demo-avatar/([0-9]{1,2})$').firstMatch(url);
   if (match == null) return null;
@@ -34,8 +34,10 @@ class UserAvatar extends StatelessWidget {
           widthFactor: 4,
           heightFactor: 4,
           alignment: Alignment(column * 2 / 3 - 1, row * 2 / 3 - 1),
-          child: Image.asset(
-            'assets/demo/portraits-${index ~/ 16}.png',
+          child: Image.network(
+            '$apiOrigin/dev/portraits/${index ~/ 16}',
+            headers: const {'X-Mobile-Mode': 'mock-debug'},
+            errorBuilder: (_, _, _) => const Icon(Icons.person_outline),
             excludeFromSemantics: true,
             filterQuality: FilterQuality.medium,
           ),
