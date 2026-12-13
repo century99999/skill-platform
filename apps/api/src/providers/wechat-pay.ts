@@ -142,7 +142,12 @@ export class WechatPay {
       throw new Error('Invalid WeChat Pay configuration');
   }
 
-  async appPayment(payment: { paymentNo: string; amount: bigint; expiresAt: Date }) {
+  async appPayment(payment: {
+    paymentNo: string;
+    amount: bigint;
+    expiresAt: Date;
+    sharing?: boolean;
+  }) {
     const prepay = await this.json<{ prepay_id?: string }>('POST', '/v3/pay/transactions/app', {
       appid: this.settings.appId,
       mchid: this.settings.merchantId,
@@ -151,7 +156,7 @@ export class WechatPay {
       time_expire: payment.expiresAt.toISOString().replace(/\.\d{3}Z$/, '+00:00'),
       notify_url: this.settings.notifyUrl,
       amount: { total: integerCents(payment.amount), currency },
-      settle_info: { profit_sharing: true },
+      settle_info: { profit_sharing: payment.sharing !== false },
     });
     const prepayId = readId(prepay.prepay_id, /^[A-Za-z0-9_-]{1,128}$/);
     const timestamp = String(this.seconds());

@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import 'api.dart';
+import 'payments.dart';
 import 'appearance.dart';
 import 'compliance.dart';
 import 'crash_reporter.dart';
@@ -91,6 +92,7 @@ class _ConsentedShellState extends ConsumerState<_ConsentedShell> {
       );
     }
     if (user == null) return const LoginPage();
+    ref.watch(purchasesProvider);
     return const ProfileGate();
   }
 }

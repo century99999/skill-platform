@@ -1,5 +1,6 @@
 import { Injectable } from '@nestjs/common';
-import type { Transaction } from 'kysely';
+import type { DigitalDto } from './order.dto';
+import { sql, type Transaction } from 'kysely';
 import { Database } from '../../../common/database';
 import type { DB } from '../../../common/database.generated';
 import { ApiError } from '../../../common/http';
@@ -29,6 +30,130 @@ export class OrderPayments {
     private readonly records: PaymentRecords,
     private readonly demands: DemandService,
   ) {}
+
+  async status(user: string, id: string) {
+    const row = await this.db
+      .selectFrom('payments')
+      .select(['id', 'status'])
+      .where('user_id', '=', user)
+      .where('id', '=', id)
+      .executeTakeFirst();
+    if (!row) throw new ApiError(40302, '无权查看此支付');
+    return row;
+  }
+
+  async digital(user: string, body: DigitalDto, key?: string) {
+    return this.idempotency.run(user, 'pay:digital', key, body, async (tx) => {
+      const coin =
+        body.kind === 'coin'
+          ? await tx
+              .selectFrom('coin_products')
+              .selectAll()
+              .where('id', '=', body.product_id)
+              .where('platform', '=', 'android')
+              .where('is_enabled', '=', true)
+              .executeTakeFirst()
+          : null;
+      const vip =
+        body.kind === 'vip'
+          ? await tx
+              .selectFrom('vip_plans')
+              .selectAll()
+              .where('id', '=', body.product_id)
+              .where('is_enabled', '=', true)
+              .executeTakeFirst()
+          : null;
+      const product = coin ?? vip;
+      if (!product || BigInt(product.price_cny) <= 0n) throw new ApiError(40001, '商品不可用');
+      const {
+        rows: [{ id }],
+      } = await sql<{ id: string }>`select nextval('digital_purchase_id') as id`.execute(tx);
+      const payment = await this.records.create(
+        tx,
+        { type: 'digital', id },
+        user,
+        body.channel,
+        product.price_cny,
+        new Date(Date.now() + 900000),
+        {
+          digital_product: coin?.iap_product_id ?? vip?.product_id ?? null,
+          digital_coins: coin
+            ? (BigInt(coin.coin_amount) + BigInt(coin.bonus_coin)).toString()
+            : null,
+          digital_level: vip?.vip_level ?? null,
+          digital_days: vip?.duration_days ?? null,
+        },
+      );
+      return this.records.present(payment);
+    });
+  }
+
+  private async fulfill(id: string, trade: string) {
+    return this.db.transaction().execute(async (tx) => {
+      const p = await tx
+        .selectFrom('payments')
+        .selectAll()
+        .where('id', '=', id)
+        .where('biz_type', '=', 'digital')
+        .forUpdate()
+        .executeTakeFirstOrThrow();
+      if (p.status === 'succeeded' && p.channel_trade_no === trade) return { status: p.status };
+      if (!p.digital_product) throw new ApiError(40901, '缺少商品快照');
+      const user = await tx
+        .selectFrom('users')
+        .select(['id', 'vip_expires_at', 'vip_level'])
+        .where('id', '=', p.user_id)
+        .forUpdate()
+        .executeTakeFirstOrThrow();
+      const now = new Date();
+      await this.records.succeed(tx, p, { type: 'digital', id: p.biz_id }, trade, now);
+      const expiry = p.digital_days
+        ? new Date(
+            Math.max(
+              +now,
+              user.vip_level === p.digital_level ? (user.vip_expires_at?.getTime() ?? 0) : 0,
+            ) +
+              86400000 * p.digital_days,
+          )
+        : null;
+      const row = await tx
+        .insertInto('iap_transactions')
+        .values({
+          platform: 'android',
+          user_id: user.id,
+          transaction_id: 'android:' + p.payment_no,
+          product_id: p.digital_product,
+          product_type: expiry ? 'vip_subscription' : 'coin',
+          status: 'verified',
+          credited_coins: p.digital_coins ?? '0',
+          granted_vip_level: p.digital_level,
+          purchased_at: now,
+          expires_at: expiry,
+        })
+        .returning('id')
+        .executeTakeFirstOrThrow();
+      if (p.digital_coins)
+        await this.ledger.post(tx, {
+          account: 'coin',
+          userId: user.id,
+          change: BigInt(p.digital_coins),
+          purpose: 'coin_recharge',
+          bizType: 'iap',
+          bizId: row.id,
+        });
+      else if (
+        expiry &&
+        p.digital_level &&
+        (user.vip_level <= p.digital_level || !user.vip_expires_at || user.vip_expires_at <= now)
+      )
+        await tx
+          .updateTable('users')
+          .set({ vip_level: p.digital_level, vip_expires_at: expiry })
+          .where('id', '=', user.id)
+          .execute();
+      return { status: 'succeeded' };
+    });
+  }
 
   async initiate(userId: string, id: string, method: PaymentChannel, key: string | undefined) {
     return this.idempotency.run(userId, `pay:order:${id}`, key, method, async (tx) => {
@@ -90,10 +215,11 @@ export class OrderPayments {
       !payment ||
       payment.channel !== channel ||
       payment.channel_mode !== 'mock' ||
-      !['order', 'demand'].includes(payment.biz_type)
+      !['order', 'demand', 'digital'].includes(payment.biz_type)
     ) {
       throw new ApiError(40001, '支付记录无效');
     }
+    if (payment.biz_type === 'digital') return this.fulfill(payment.id, body.trade_no);
     return payment.biz_type === 'demand'
       ? this.demands.paymentCallback(payment.biz_id, payment.id, body.trade_no)
       : this.applyCallback(payment.id, payment.biz_id, body.trade_no);
@@ -117,13 +243,19 @@ export class OrderPayments {
       !payment ||
       payment.channel !== channel ||
       payment.channel_mode !== 'live' ||
-      (payment.biz_type !== 'order' && payment.biz_type !== 'demand') ||
+      (payment.biz_type !== 'order' &&
+        payment.biz_type !== 'demand' &&
+        payment.biz_type !== 'digital') ||
       BigInt(payment.amount) !== notice.total ||
       (payment.channel_trade_no && payment.channel_trade_no !== notice.transactionId)
     ) {
       throw new ApiError(40901, '支付渠道、流水或金额无效');
     }
     if (notice.kind === 'payment') {
+      if (payment.biz_type === 'digital') {
+        await this.fulfill(payment.id, notice.transactionId);
+        return;
+      }
       if (payment.biz_type === 'demand') {
         await this.demands.paymentCallback(
           payment.biz_id,
@@ -180,11 +312,12 @@ export class OrderPayments {
       payment.user_id !== userId ||
       payment.channel_mode !== 'mock' ||
       payment.channel === 'balance' ||
-      !['order', 'demand'].includes(payment.biz_type)
+      !['order', 'demand', 'digital'].includes(payment.biz_type)
     ) {
       throw new ApiError(40302, '无权模拟此支付');
     }
     const trade = `mock-${payment.payment_no}`;
+    if (payment.biz_type === 'digital') return this.fulfill(payment.id, trade);
     return payment.biz_type === 'demand'
       ? this.demands.paymentCallback(payment.biz_id, payment.id, trade)
       : this.applyCallback(payment.id, payment.biz_id, trade);

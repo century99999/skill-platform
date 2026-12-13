@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'api.dart';
+import 'payments.dart';
 import 'appearance.dart';
 import 'discovery.dart';
 import 'orders.dart';
@@ -190,13 +191,8 @@ class _DemandFormState extends ConsumerState<DemandForm> {
             title: const Text('预付金额'),
             trailing: Text(money(_saved!['budget'])),
           ),
-          SubmitButton('完成模拟预付', () async {
-            final id = str(object(_saved!['payment']), 'payment_id');
-            await api.call(
-              'POST',
-              '/dev/payments/$id/succeed',
-              development: true,
-            );
+          SubmitButton(demoMode ? '完成模拟预付' : '确认预付', () async {
+            await checkout(api, object(_saved!['payment']));
             if (context.mounted) _done(context, _saved!);
           }),
         ],
@@ -391,14 +387,10 @@ class DemandDetail extends ConsumerWidget {
                 openPage(context, OrderDetail(str(row, 'order_id'))),
             child: const Text('查看关联订单'),
           ),
-        if (mine && row['status'] == 'pending_payment' && demoMode)
-          SubmitButton('继续模拟预付', () async {
+        if (mine && row['status'] == 'pending_payment')
+          SubmitButton(demoMode ? '继续模拟预付' : '继续预付', () async {
             final payment = await api.get('/demands/$id/payment');
-            await api.call(
-              'POST',
-              "/dev/payments/${str(payment, 'payment_id')}/succeed",
-              development: true,
-            );
+            await checkout(api, payment);
             if (context.mounted) reload();
           }),
         if (mine && (open || row['status'] == 'pending_payment'))

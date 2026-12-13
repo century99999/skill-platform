@@ -13,7 +13,7 @@ import {
 import { ProvidersModule } from '../../providers/providers.module';
 
 export type Payment = Selectable<Payments>;
-type Business = { type: 'order' | 'demand'; id: string };
+type Business = { type: 'order' | 'demand' | 'digital'; id: string };
 
 @Injectable()
 export class PaymentRecords {
@@ -29,6 +29,10 @@ export class PaymentRecords {
     channel: PaymentChannel,
     amount: string,
     expiresAt?: Date,
+    snapshot?: Pick<
+      Payment,
+      'digital_product' | 'digital_coins' | 'digital_days' | 'digital_level'
+    >,
   ) {
     return tx
       .insertInto('payments')
@@ -42,7 +46,8 @@ export class PaymentRecords {
         biz_id: business.id,
         channel,
         amount,
-        profit_sharing: channel !== 'balance',
+        profit_sharing: channel !== 'balance' && business.type !== 'digital',
+        ...snapshot,
       })
       .returningAll()
       .executeTakeFirstOrThrow();
@@ -215,6 +220,7 @@ export class PaymentRecords {
       throw new ApiError(40901, '支付渠道无效');
     return {
       paymentId: payment.id,
+      sharing: payment.profit_sharing,
       paymentNo: payment.payment_no,
       channel: payment.channel,
       amount: BigInt(payment.amount),

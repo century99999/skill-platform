@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'api.dart';
+import 'payments.dart';
 import 'appearance.dart';
 import 'widgets.dart';
 
@@ -504,7 +505,7 @@ class PaymentPage extends ConsumerStatefulWidget {
 class _PaymentPageState extends ConsumerState<PaymentPage> {
   String _channel = demoMode ? 'wechat' : 'balance';
   String? _key;
-  String? _payment;
+  Record? _payment;
 
   @override
   Widget build(BuildContext context) => Scaffold(
@@ -533,26 +534,29 @@ class _PaymentPageState extends ConsumerState<PaymentPage> {
                 },
         ),
         const SizedBox(height: 16),
-        SubmitButton(_channel == 'balance' ? '余额支付' : '完成模拟支付', () async {
-          final api = ref.read(apiProvider);
-          if (_payment == null) {
-            final id = str(widget.order, 'id');
-            final result = await api.post('/orders/$id/pay', {
-              'channel': _channel,
-            }, _key ??= api.key());
-            if (_channel != 'balance' && mounted) {
-              setState(() => _payment = str(result, 'payment_id'));
+        SubmitButton(
+          _channel == 'balance'
+              ? '余额支付'
+              : demoMode
+              ? '完成模拟支付'
+              : '确认支付',
+          () async {
+            final api = ref.read(apiProvider);
+            if (_payment == null) {
+              final id = str(widget.order, 'id');
+              final result = await api.post('/orders/$id/pay', {
+                'channel': _channel,
+              }, _key ??= api.key());
+              if (_channel != 'balance' && mounted) {
+                setState(() => _payment = result);
+              }
             }
-          }
-          if (_channel != 'balance' && _payment != null) {
-            await api.call(
-              'POST',
-              '/dev/payments/$_payment/succeed',
-              development: true,
-            );
-          }
-          if (context.mounted) Navigator.pop(context);
-        }),
+            if (_channel != 'balance' && _payment != null) {
+              await checkout(api, _payment!);
+            }
+            if (context.mounted) Navigator.pop(context);
+          },
+        ),
       ],
     ),
   );
@@ -560,6 +564,8 @@ class _PaymentPageState extends ConsumerState<PaymentPage> {
 
 List<DropdownMenuItem<String>> get paymentChannels => [
   const DropdownMenuItem(value: 'balance', child: Text('余额')),
+  if (!demoMode) const DropdownMenuItem(value: 'wechat', child: Text('微信支付')),
+  if (!demoMode) const DropdownMenuItem(value: 'alipay', child: Text('支付宝')),
   if (demoMode) const DropdownMenuItem(value: 'wechat', child: Text('模拟微信')),
   if (demoMode) const DropdownMenuItem(value: 'alipay', child: Text('模拟支付宝')),
 ];

@@ -104,3 +104,7 @@ Android 厂商构建可通过 `JPUSH_ANDROID_VENDORS` 指定要打入的厂商 S
 
 - 待凭证实测。配置微信开放平台 AppID、Android 正式 ANDROID_APPLICATION_ID 与签名证书 MD5、iOS Bundle ID 和 Team ID、Universal Link（HTTPS，以 / 结尾），部署 apple-app-site-association。Android 沿用签名环境变量，微信的回调 Activity 由插件按 applicationId 合并。
 - 在未跟踪的 ios/Flutter/Providers.xcconfig 填写 WECHAT_LOGIN_APP_ID 和 WECHAT_LINK_HOST（仅域名）。Dart 编译参数传同一 AppID、WECHAT_UNIVERSAL_LINK 和登录开关。Apple 开发者后台启用 Sign in with Apple、Associated Domains 并更新描述文件，服务端配置 APPLE_LOGIN_AUDIENCES 和微信密钥。
+
+## M10 App 3 · 支付与内购
+
+- 待凭证实测。需要与登录一致的微信 AppID、APP 支付及分账权限，支付宝 APP 支付和分账权限、签名与回调域名，确认支付宝回跳 Scheme 为 Bundle ID 加 .alipay。Apple 需启用 In-App Purchase、配置与数据库一致的商品 ID、订阅组、沙箱账号和通知地址。测试待批准、断网杀进程、退款、续订和渠道账单。

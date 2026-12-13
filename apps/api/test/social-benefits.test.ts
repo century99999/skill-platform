@@ -70,6 +70,7 @@ describe('M6 social, coins and benefits', () => {
         if (templates.length)
           await tx.deleteFrom('coupon_templates').where('id', 'in', templates).execute();
         await tx.deleteFrom('skills').where('user_id', 'in', users).execute();
+        await tx.deleteFrom('payments').where('user_id', 'in', users).execute();
         await tx.deleteFrom('iap_transactions').where('user_id', 'in', users).execute();
         if (appleIds.size)
           await tx
@@ -204,6 +205,54 @@ describe('M6 social, coins and benefits', () => {
       .body.data.coin_balance;
   }
 
+  it('issues Android coin and VIP entitlements only once after payment', async () => {
+    const viewer = await register();
+    const other = await register();
+    const { OrderPayments } = load(
+      '../dist/modules/home/orders/order-payments.service.js',
+    ) as typeof import('../src/modules/home/orders/order-payments.service');
+    const payments = app.get(OrderPayments);
+    for (const kind of ['coin', 'vip']) {
+      const products = await api()
+        .get(root + (kind === 'coin' ? '/coins/products?platform=android' : '/vip/plans'))
+        .expect(200);
+      const key = randomUUID();
+      idem.add(hashField('idempotency-key', JSON.stringify([viewer.user_id, 'pay:digital', key])));
+      const pay = () =>
+        api()
+          .post(root + '/digital/pay')
+          .set('Authorization', bearer(viewer))
+          .set('Idempotency-Key', key)
+          .send({
+            kind,
+            product_id: products.body.data[0].id,
+            channel: kind === 'coin' ? 'wechat' : 'alipay',
+          })
+          .expect(200);
+      const id = (await pay()).body.data.payment_id;
+      expect((await pay()).body.data.payment_id).toBe(id);
+      const check = (s: Session) =>
+        api()
+          .get(root + '/payments/' + id + '/status')
+          .set('Authorization', bearer(s));
+      await check(other).expect(403);
+      expect((await check(viewer)).body.data.status).toBe('created');
+      await Promise.all([
+        payments.devSucceed(viewer.user_id, id),
+        payments.devSucceed(viewer.user_id, id),
+      ]);
+      expect((await check(viewer)).body.data.status).toBe('succeeded');
+    }
+    expect(await funds(viewer)).toBe(60);
+    const user = await db
+      .selectFrom('users')
+      .select('vip_level')
+      .where('id', '=', viewer.user_id)
+      .executeTakeFirstOrThrow();
+    expect(user.vip_level).toBe(1);
+    expect(await app.get(LedgerService).reconcile()).toEqual([]);
+  });
+
   it('charges once across simultaneous keys and rechecks blocks even on idempotent replay', async () => {
     const [viewer, expert, other, unverified] = await Promise.all([
       register({ verified: true }),
@@ -251,6 +300,14 @@ describe('M6 social, coins and benefits', () => {
       .get(`${root}/users/${expert.user_id}`)
       .set('Authorization', bearer(viewer))
       .expect(403);
+    expect(await app.get(LedgerService).reconcile()).toEqual([]);
+  });
+
+  it('credits concurrent StoreKit replay once and reconciles', async () => {
+    const viewer = await register();
+    const tx = randomUUID();
+    await Promise.all([purchase(viewer, tx).expect(200), purchase(viewer, tx).expect(200)]);
+    expect(await funds(viewer)).toBe(60);
     expect(await app.get(LedgerService).reconcile()).toEqual([]);
   });
 

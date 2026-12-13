@@ -129,3 +129,7 @@
 ## M10 App 2 · 微信和 Apple 登录
 
 - 仅在同意隐私政策后初始化授权。微信安装探测通过才展示入口，iOS 同时提供 Apple 登录。校验微信 state，Apple 使用服务端下发的一次性 nonce。绑定凭证只在页面内存中保留，成功后沿用安全存储。参考 [微信授权](https://developers.weixin.qq.com/doc/oplatform/Mobile_App/WeChat_Login/Development_Guide.html)、[Apple 授权](https://developer.apple.com/documentation/authenticationservices/asauthorizationappleidprovider)、[fluwx](https://pub.dev/packages/fluwx)。
+
+## M10 App 3 · 支付与内购
+
+- 数字商品与服务订单分开。安卓购买以商品快照和支付记录锁保证幂等，平台直接销售不参与达人分账，虚拟币走 LedgerService，VIP 按同等级当前有效期续期。iOS 只走 StoreKit 2。登录后监听 updates、补报 [unfinished](https://developer.apple.com/documentation/storekit/transaction/unfinished)，服务端核对账户、JWS、商品和交易号后才 finish。服务交易回跳只触发查单，超时显示待确认。参考[微信 PayReq](https://pay.wechatpay.cn/doc/v3/partner/4015001851) 和[支付宝取消码](https://global.alipay.com/developer/helpcenter/detail?_route=sg&categoryId=50474&knowId=201602649548&sceneCode=AC_DEV)。

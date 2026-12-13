@@ -23,6 +23,7 @@ import { CheckoutService } from './checkout.service';
 import {
   CancelOrderDto,
   DisputeDto,
+  DigitalDto,
   OptionalPointDto,
   OrderPageDto,
   OrderQuoteDto,
@@ -46,6 +47,21 @@ export class OrderController {
     private readonly checkout: CheckoutService,
     private readonly payments: OrderPayments,
   ) {}
+
+  @Post('digital/pay')
+  @HttpCode(200)
+  digital(
+    @CurrentActor() actor: Actor,
+    @Body() body: DigitalDto,
+    @Headers('idempotency-key') key?: string,
+  ) {
+    return this.payments.digital(actor.sub, body, key);
+  }
+
+  @Get('payments/:id/status')
+  status(@CurrentActor() actor: Actor, @Param() params: EntityIdDto) {
+    return this.payments.status(actor.sub, params.id);
+  }
 
   @Post('orders/quote')
   @HttpCode(200)

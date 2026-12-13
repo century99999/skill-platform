@@ -758,7 +758,9 @@ describe('M4 Orders, Payments and Wallet', () => {
     const operations = Object.values(spec.body.paths)
       .flatMap((entry) => Object.values(entry as Record<string, { tags?: string[] }>))
       .filter((item) => item.tags?.some((tag) => ['Orders', 'Payments', 'Wallet'].includes(tag)));
-    expect(operations).toHaveLength(22);
+    expect(operations).toHaveLength(24);
+    expect(spec.body.paths[`${root}/digital/pay`]).toHaveProperty('post');
+    expect(spec.body.paths[`${root}/payments/{id}/status`]).toHaveProperty('get');
     expect(spec.body.paths[`${root}/payments/{channel}/notify`]).toHaveProperty('post');
     await api().post('/dev/payments/1/succeed').expect(404);
   });
