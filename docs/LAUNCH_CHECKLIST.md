@@ -22,7 +22,7 @@
 
 - [x] **客户端接入与离线回归**。覆盖腾讯票据换票及幂等、微信和 Apple 首次绑定与再次登录及取消、支付状态轮询、数字商品去重、StoreKit 补报、协议离线回退和登录临时失败恢复。
 - [ ] **待凭证实测**。腾讯验证码真票据、微信 Universal Link 和 Android 签名回跳、Apple nonce 与绑定、双端收银台及延迟通知、StoreKit 2 沙箱商品与中断重启、腾讯 IM 图片及未读和拉黑。逐项证据记入 [PROGRESS.md](PROGRESS.md)。
-- [ ] **聊天方案确认**。官方组件版本解算失败，当前用官方 Chat SDK 自建单聊，待产品确认。
+- [x] **聊天方案确认**。项目负责人已确认使用腾讯 Chat SDK 简化版。双设备图片、未读和拉黑仍需在真机验收。
 
 - [x] **10 类第三方服务真实适配器与录制报文单元测试完成**
   - 验证方式：运行 `apps/api/test/tencent-storage.test.ts`、`tencent-services.test.ts`、`tencent-im-push.test.ts`、`wechat-pay.test.ts`、`live-provider-accounts.test.ts`、`social-benefits.test.ts`（涵盖重复回调、乱序回调、金额篡改、验签失败与分账/退款重试）。

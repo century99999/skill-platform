@@ -136,7 +136,7 @@
 
 ## M10 App 4 · 正式协议和聊天
 
-- 分别用 flutter pub add --dry-run 试解 TUIKit、会话和消息组件、SDK 9.1.7834+3、SDK ^8.6.7019+2。TUIKit 依赖 SDK <9，回退到 8.6 仍和 flutter_secure_storage 11 的 win32 6 冲突，组件路线另受 intl 限制。暂用官方 SDK 自建单聊界面，不覆盖依赖或降级安全存储。待用户确认。图片仅接受单图原图并走审核，参照[腾讯消息格式](https://cloud.tencent.com/document/product/269/2720)和[拦截错误码](https://cloud.tencent.com/document/product/269/1671)。
+- 分别用 flutter pub add --dry-run 试解 TUIKit、会话和消息组件、SDK 9.1.7834+3、SDK ^8.6.7019+2。TUIKit 依赖 SDK <9，回退到 8.6 仍和 flutter_secure_storage 11 的 win32 6 冲突，组件路线另受 intl 限制。项目负责人已确认采用腾讯 Chat SDK 简化版，自建单聊界面，保留安全存储和现有依赖版本。图片仅接受单图原图并走审核，参照[腾讯消息格式](https://cloud.tencent.com/document/product/269/2720)和[拦截错误码](https://cloud.tencent.com/document/product/269/1671)。
 
 ## M10 App 5 · 登录状态排查
 
