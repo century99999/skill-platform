@@ -125,3 +125,7 @@
 ## M10 App 1 · 腾讯验证码
 
 安全验证失败新增 HTTP 403 业务码 `40303`。普通无权限与拉黑继续使用 `40302`。每次受保护请求重新取票，票据失效最多再验证一次，访问令牌刷新也重新取票。原请求体和幂等键贯穿重试，用户取消直接停止。
+
+## M10 App 2 · 微信和 Apple 登录
+
+- 仅在同意隐私政策后初始化授权。微信安装探测通过才展示入口，iOS 同时提供 Apple 登录。校验微信 state，Apple 使用服务端下发的一次性 nonce。绑定凭证只在页面内存中保留，成功后沿用安全存储。参考 [微信授权](https://developers.weixin.qq.com/doc/oplatform/Mobile_App/WeChat_Login/Development_Guide.html)、[Apple 授权](https://developer.apple.com/documentation/authenticationservices/asauthorizationappleidprovider)、[fluwx](https://pub.dev/packages/fluwx)。

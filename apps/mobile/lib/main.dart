@@ -1,4 +1,5 @@
-import 'package:flutter/foundation.dart';
+import 'oauth.dart';
+
 import 'package:flutter/services.dart' show SystemUiOverlayStyle;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -16,10 +17,6 @@ import 'orders.dart';
 import 'risk.dart';
 import 'version_check.dart';
 import 'widgets.dart';
-
-const wechatLoginEnabled = bool.fromEnvironment('WECHAT_LOGIN_ENABLED');
-const appleLoginEnabled =
-    bool.fromEnvironment('APPLE_LOGIN_ENABLED') || wechatLoginEnabled;
 
 void main() => runApp(const ProviderScope(child: SkillPlatform()));
 
@@ -243,31 +240,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                     }
                     await ref.read(apiProvider).login(_mobile(), code);
                   }),
-                  if (wechatLoginEnabled || appleLoginEnabled) ...[
-                    const SizedBox(height: 16),
-                    const Divider(),
-                    const SizedBox(height: 8),
-                    if (appleLoginEnabled &&
-                        (kIsWeb || defaultTargetPlatform == TargetPlatform.iOS))
-                      SubmitButton('通过 Apple 登录', () async {
-                        await ref
-                            .read(apiProvider)
-                            .call(
-                              'POST',
-                              '/auth/login/apple/nonce',
-                              authenticated: false,
-                            );
-                        throw const ApiException(
-                          '请在正式签名包配置 Sign in with Apple 后使用',
-                        );
-                      }, outlined: true),
-                    if (wechatLoginEnabled) ...[
-                      const SizedBox(height: 8),
-                      SubmitButton('微信登录', () async {
-                        throw const ApiException('请在正式发布包配置微信开放平台 AppID 后使用');
-                      }, outlined: true),
-                    ],
-                  ],
+                  const SocialLogin(),
                   const SizedBox(height: 16),
                   TextButtonTheme(
                     data: TextButtonThemeData(

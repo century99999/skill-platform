@@ -99,3 +99,8 @@ Android 厂商构建可通过 `JPUSH_ANDROID_VENDORS` 指定要打入的厂商 S
 ## M10 App 1 · 腾讯验证码
 
 在腾讯验证码控制台开通 Web 验证，配置 `API_ORIGIN` 所在 HTTPS 域名。Flutter 编译参数传入公开的 `TENCENT_CAPTCHA_APP_ID` 和 `API_ORIGIN`，应用密钥和 CAM 凭证只在服务端配置。提供可测域名、应用 ID 与沙箱账号，验证过期、重试和取消。
+
+## M10 App 2 · 微信和 Apple 登录
+
+- 待凭证实测。配置微信开放平台 AppID、Android 正式 ANDROID_APPLICATION_ID 与签名证书 MD5、iOS Bundle ID 和 Team ID、Universal Link（HTTPS，以 / 结尾），部署 apple-app-site-association。Android 沿用签名环境变量，微信的回调 Activity 由插件按 applicationId 合并。
+- 在未跟踪的 ios/Flutter/Providers.xcconfig 填写 WECHAT_LOGIN_APP_ID 和 WECHAT_LINK_HOST（仅域名）。Dart 编译参数传同一 AppID、WECHAT_UNIVERSAL_LINK 和登录开关。Apple 开发者后台启用 Sign in with Apple、Associated Domains 并更新描述文件，服务端配置 APPLE_LOGIN_AUDIENCES 和微信密钥。

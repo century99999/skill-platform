@@ -167,6 +167,24 @@ class SkillApi {
     return session;
   }
 
+  Future<String?> socialLogin(String provider, Record data) async {
+    final result = object(
+      await call(
+        'POST',
+        '/auth/login/$provider',
+        data: data,
+        authenticated: false,
+      ),
+    );
+    if (result['need_bind_phone'] == true) {
+      final token = str(result, 'bind_token');
+      if (token.isEmpty) throw const ApiException('绑定请求已失效');
+      return token;
+    }
+    await _save(Session.from(result));
+    return null;
+  }
+
   Future<void> logout() => _logout ??= _signOut().whenComplete(() {
     _logout = null;
   });
