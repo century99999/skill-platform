@@ -132,7 +132,23 @@ class SkillApi {
   final Session? Function() credentials;
   final void Function(Session?) change;
   final RefreshTokenStore tokens;
-  Future<Session?>? _refresh;
+  final _refresh = <String, Future<Session?>>{};
+  Future<void>? _restoring;
+  Future<void> _changes = Future.value();
+  Session? _unsaved;
+  int _generation = 0;
+  Future<void> _serialize(Future<void> Function() work) {
+    final result = _changes.then((_) => work());
+    _changes = result.catchError((Object _) {});
+    return result;
+  }
+
+  int _beginLogin() {
+    if (_logout != null) throw const ApiException('正在退出，请稍后重试');
+    _unsaved = null;
+    return ++_generation;
+  }
+
   Future<void>? _logout;
   final _random = Random.secure();
 
@@ -142,17 +158,32 @@ class SkillApi {
     (_) => _random.nextInt(256).toRadixString(16).padLeft(2, '0'),
   ).join();
 
-  Future<void> restore() async {
+  Future<void> restore() =>
+      _restoring ??= _restore().whenComplete(() => _restoring = null);
+  Future<void> _restore() async {
+    if (credentials() != null || _logout != null) return;
+    final generation = _generation;
+    final unsaved = _unsaved;
+    if (unsaved != null) {
+      await _save(unsaved, generation);
+      return;
+    }
     final token = await tokens.read();
-    if (token == null) return;
+    if (token == null || generation != _generation) return;
     try {
-      await _save(await _refreshSession(token));
-    } on ApiException {
-      await _clear();
+      final next = await _refreshSession(token);
+      if (generation == _generation) {
+        await _save(next, generation, recoverable: true);
+      }
+    } on ApiException catch (error) {
+      if (generation != _generation) return;
+      if (error.status != 401 && error.code != 40101) rethrow;
+      await _clear(generation);
     }
   }
 
   Future<Session> login(String phone, String code) async {
+    final generation = _beginLogin();
     final session = Session.from(
       object(
         await call(
@@ -163,11 +194,12 @@ class SkillApi {
         ),
       ),
     );
-    await _save(session);
+    await _save(session, generation);
     return session;
   }
 
   Future<String?> socialLogin(String provider, Record data) async {
+    final generation = _beginLogin();
     final result = object(
       await call(
         'POST',
@@ -176,12 +208,13 @@ class SkillApi {
         authenticated: false,
       ),
     );
+    if (generation != _generation) throw const ApiException('登录已取消');
     if (result['need_bind_phone'] == true) {
       final token = str(result, 'bind_token');
       if (token.isEmpty) throw const ApiException('绑定请求已失效');
       return token;
     }
-    await _save(Session.from(result));
+    await _save(Session.from(result), generation);
     return null;
   }
 
@@ -190,7 +223,7 @@ class SkillApi {
   });
 
   Future<void> _signOut() async {
-    final pending = _refresh;
+    final pending = _refresh[credentials()?.refresh];
     if (pending != null) {
       try {
         await pending;
@@ -200,7 +233,7 @@ class SkillApi {
     }
     final session = credentials();
     try {
-      await _clear();
+      await _clear(++_generation);
     } finally {
       if (session != null) await _revoke(session);
     }
@@ -224,18 +257,32 @@ class SkillApi {
     }
   }
 
-  Future<void> _save(Session session) async {
-    await tokens.write(session.refresh);
+  Future<void> _save(
+    Session session,
+    int generation, {
+    bool recoverable = false,
+  }) => _serialize(() async {
+    if (generation != _generation) throw const ApiException('登录已取消');
+    if (recoverable) _unsaved = session;
+    try {
+      await tokens.write(session.refresh);
+    } catch (_) {
+      throw const ApiException('无法保存登录状态，请解锁设备后重试');
+    }
+    if (generation != _generation) throw const ApiException('登录已取消');
+    _unsaved = null;
     change(session);
-  }
+  });
 
-  Future<void> _clear() async {
+  Future<void> _clear(int generation) => _serialize(() async {
+    if (generation != _generation) return;
+    _unsaved = null;
     try {
       await tokens.clear();
     } finally {
-      change(null);
+      if (generation == _generation) change(null);
     }
-  }
+  });
 
   Future<Session> _refreshSession(String token) async => Session.from(
     object(
@@ -315,25 +362,27 @@ class SkillApi {
       return null;
     }
     if (current.access != previous.access) return current;
-    final pending = _refresh;
+    final generation = _generation;
+    final pending = _refresh[previous.refresh];
     if (pending != null) return pending;
     final renewal = () async {
       try {
-        final next = await _refreshSession(previous.refresh);
+        final next = _unsaved ?? await _refreshSession(previous.refresh);
+        if (next.id != previous.id || generation != _generation) return null;
         if (credentials()?.access != previous.access) return null;
-        await _save(next);
+        await _save(next, generation, recoverable: true);
         return next;
       } on ApiException catch (error) {
         if (error.status != 401) rethrow;
-        if (credentials()?.access == previous.access) await _clear();
+        if (credentials()?.access == previous.access) await _clear(generation);
         return null;
       }
     }();
-    _refresh = renewal;
+    _refresh[previous.refresh] = renewal;
     try {
       return await renewal;
     } finally {
-      _refresh = null;
+      _refresh.remove(previous.refresh);
     }
   }
 

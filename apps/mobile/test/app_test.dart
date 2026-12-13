@@ -150,7 +150,7 @@ void main() {
 
   for (final status in [401, 503]) {
     testWidgets(
-      'startup refresh failure ($status) clears the token and opens sign-in',
+      'startup refresh failure ($status) only clears rejected credentials',
       (tester) async {
         final store = MemoryRefreshTokenStore('refresh-old');
         final requests = <RequestOptions>[];
@@ -162,7 +162,11 @@ void main() {
         );
         await tester.pumpAndSettle();
         expect(requests.single.path, '/api/v1/auth/refresh');
-        expect(store.token, isNull);
+        expect(store.token, status == 401 ? isNull : equals('refresh-old'));
+        expect(
+          find.text('未能恢复登录，点此重试'),
+          status == 401 ? findsNothing : findsOneWidget,
+        );
         expect(find.text('验证码登录'), findsOneWidget);
       },
     );

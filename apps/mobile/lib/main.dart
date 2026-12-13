@@ -179,6 +179,11 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                     '本平台仅面向年满 18 周岁成年人提供服务',
                     style: Theme.of(context).textTheme.bodySmall,
                   ),
+                  if (ref.watch(sessionStartupProvider).hasError)
+                    TextButton(
+                      onPressed: () => ref.invalidate(sessionStartupProvider),
+                      child: const Text('未能恢复登录，点此重试'),
+                    ),
                   const SizedBox(height: 20),
                   TextField(
                     controller: _phone,
