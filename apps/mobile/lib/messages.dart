@@ -123,7 +123,9 @@ class _ConnectedMessages extends ConsumerWidget {
         error: (error, _) =>
             ErrorPanel(error: error, retry: () => ref.invalidate(_chat)),
         data: (sdk) {
-          if (sdk == null) return const Center(child: Text('当前环境未启用腾讯云消息'));
+          if (sdk == null) {
+            return const Center(child: NoticeCard('当前环境未启用腾讯云消息'));
+          }
           final target = peer;
           if (target != null) return _Conversation(sdk, target);
           return _ConversationList(sdk);
@@ -191,21 +193,28 @@ class _ConversationListState extends State<_ConversationList> {
         );
       }
       final rows = snapshot.data ?? [];
-      if (rows.isEmpty) return const Center(child: Text('暂无会话，可从技能详情联系达人'));
+      if (rows.isEmpty) {
+        return const Center(child: NoticeCard('暂无会话，可从技能详情联系达人'));
+      }
       return ListView(
+        padding: const EdgeInsets.all(16),
         children: [
           for (final row in rows)
-            ListTile(
-              title: Text(row.showName ?? row.userID!),
-              subtitle: Text(row.lastMessage?.textElem?.text ?? ''),
-              trailing: row.unreadCount != null && row.unreadCount! > 0
-                  ? Text('${row.unreadCount} 条未读')
-                  : null,
-              onTap: () => openPage(
-                context,
-                Scaffold(
-                  appBar: AppBar(title: Text(row.showName ?? '站内消息')),
-                  body: SafeArea(child: _Conversation(widget.sdk, row.userID!)),
+            Card(
+              child: ListTile(
+                title: Text(row.showName ?? row.userID!),
+                subtitle: Text(row.lastMessage?.textElem?.text ?? ''),
+                trailing: row.unreadCount != null && row.unreadCount! > 0
+                    ? Text('${row.unreadCount} 条未读')
+                    : null,
+                onTap: () => openPage(
+                  context,
+                  Scaffold(
+                    appBar: AppBar(title: Text(row.showName ?? '站内消息')),
+                    body: SafeArea(
+                      child: _Conversation(widget.sdk, row.userID!),
+                    ),
+                  ),
                 ),
               ),
             ),

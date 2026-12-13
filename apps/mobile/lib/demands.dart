@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'api.dart';
+import 'appearance.dart';
 import 'discovery.dart';
 import 'orders.dart';
 import 'social.dart';
@@ -50,9 +51,9 @@ class _DemandsPageState extends ConsumerState<DemandsPage> {
                   },
                 ),
               ),
-              IconButton(
+              IconButton.filled(
                 tooltip: '发布需求',
-                icon: const Icon(Icons.add_circle_outline),
+                icon: const Icon(Icons.add_rounded),
                 onPressed: () async {
                   await Navigator.of(context).push(
                     MaterialPageRoute<void>(
@@ -99,7 +100,7 @@ class DemandTile extends StatelessWidget {
       subtitle: Text(
         '${localized(row['status'])} · ${localTime(row['meeting_time'])}',
       ),
-      trailing: Text(money(row['budget'])),
+      trailing: Text(money(row['budget']), style: priceStyle),
       onTap: () async {
         await Navigator.of(context).push(
           MaterialPageRoute<void>(builder: (_) => DemandDetail(str(row, 'id'))),

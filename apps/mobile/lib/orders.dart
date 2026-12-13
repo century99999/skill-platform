@@ -2,6 +2,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'api.dart';
+import 'appearance.dart';
 import 'widgets.dart';
 
 class CheckoutPage extends ConsumerStatefulWidget {
@@ -232,6 +233,7 @@ class _OrdersPageState extends State<OrdersPage> {
         child: PagedList(
           key: ValueKey('$_role:$_version'),
           path: '/orders',
+          empty: _role == 'buyer' ? '暂时没有下单记录' : '暂时没有接单记录',
           query: {'role': _role},
           row: (row) => Card(
             child: ListTile(
@@ -239,7 +241,7 @@ class _OrdersPageState extends State<OrdersPage> {
               subtitle: Text(
                 '${localized(row['status'])} · ${localTime(row['service_start_at'])}',
               ),
-              trailing: Text(money(row['total_amount'])),
+              trailing: Text(money(row['total_amount']), style: priceStyle),
               onTap: () async {
                 await Navigator.of(context).push(
                   MaterialPageRoute<void>(
@@ -340,9 +342,9 @@ class OrderDetail extends ConsumerWidget {
                     ),
                     FilledButton(
                       style: FilledButton.styleFrom(
-                        backgroundColor: Theme.of(
-                          dialogContext,
-                        ).colorScheme.error,
+                        backgroundColor: Theme.of(dialogContext)
+                            .colorScheme
+                            .error,
                       ),
                       onPressed: () => Navigator.pop(dialogContext, true),
                       child: const Text('确认一键求助'),
@@ -353,7 +355,8 @@ class OrderDetail extends ConsumerWidget {
               if (confirmed != true || !context.mounted) return;
               try {
                 final point =
-                    await askPoint(context) ?? {'lat': 31.2304, 'lng': 121.4737};
+                    await askPoint(context) ??
+                    {'lat': 31.2304, 'lng': 121.4737};
                 await api.post('/orders/sos', {
                   'order_no': str(row, 'order_no'),
                   ...point,

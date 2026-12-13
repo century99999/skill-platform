@@ -3,11 +3,13 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:url_launcher/url_launcher.dart';
 
 import 'api.dart';
+import 'appearance.dart';
 import 'compliance.dart';
 import 'discovery.dart';
 import 'device_push.dart';
 import 'social.dart';
 import 'version_check.dart';
+import 'user_avatar.dart';
 import 'widgets.dart';
 
 class MinePage extends ConsumerWidget {
@@ -16,10 +18,20 @@ class MinePage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) => LoadedPage(
     load: (api) => api.get('/account/me'),
     builder: (context, row, reload) => [
+      SizedBox(
+        height: (MediaQuery.sizeOf(context).height * .17).clamp(64, 170),
+      ),
       Card(
         child: ListTile(
-          leading: const CircleAvatar(child: Icon(Icons.person_outline)),
-          title: Text(str(row, 'nickname')),
+          contentPadding: const EdgeInsets.symmetric(
+            horizontal: 16,
+            vertical: 8,
+          ),
+          leading: UserAvatar(row, radius: 28),
+          title: Text(
+            str(row, 'nickname'),
+            style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+          ),
           subtitle: Text(
             '${str(row, 'phone_masked')} · ${row['is_verified'] == true ? '已实名' : '未实名'}',
           ),
@@ -27,39 +39,55 @@ class MinePage extends ConsumerWidget {
           onTap: () => openPage(context, UserPage(str(row, 'id'))),
         ),
       ),
-      _entry(
-        context,
-        Icons.edit_outlined,
-        '编辑资料',
-        EditProfile(initial: row, onSaved: reload),
+      Card(
+        child: Column(
+          children: [
+            _entry(
+              context,
+              Icons.edit_outlined,
+              '编辑资料',
+              EditProfile(initial: row, onSaved: reload),
+            ),
+            _entry(
+              context,
+              Icons.verified_user_outlined,
+              '实名认证',
+              const IdentityPage(),
+            ),
+            _entry(
+              context,
+              Icons.account_balance_wallet_outlined,
+              '钱包与提现',
+              const WalletPage(),
+            ),
+            _entry(context, Icons.handyman_outlined, '我的技能', const MySkills()),
+            _entry(
+              context,
+              Icons.people_outline,
+              '关注',
+              const SocialList(title: '我的关注', path: '/me/following'),
+            ),
+          ],
+        ),
       ),
-      _entry(
-        context,
-        Icons.verified_user_outlined,
-        '实名认证',
-        const IdentityPage(),
+      Card(
+        child: Column(
+          children: [
+            _entry(
+              context,
+              Icons.settings_outlined,
+              '设置',
+              const SettingsPage(),
+            ),
+            _entry(
+              context,
+              Icons.person_remove_outlined,
+              '账号注销',
+              const AccountDeletionPage(),
+            ),
+          ],
+        ),
       ),
-      _entry(
-        context,
-        Icons.account_balance_wallet_outlined,
-        '钱包与提现',
-        const WalletPage(),
-      ),
-      _entry(context, Icons.handyman_outlined, '我的技能', const MySkills()),
-      _entry(
-        context,
-        Icons.people_outline,
-        '关注',
-        const SocialList(title: '我的关注', path: '/me/following'),
-      ),
-      _entry(context, Icons.settings_outlined, '设置', const SettingsPage()),
-      _entry(
-        context,
-        Icons.person_remove_outlined,
-        '账号注销',
-        const AccountDeletionPage(),
-      ),
-      const SizedBox(height: 12),
       SubmitButton(
         '退出登录',
         () => ref.read(apiProvider).logout(),
@@ -74,7 +102,7 @@ class MinePage extends ConsumerWidget {
     String name,
     Widget page,
   ) => ListTile(
-    leading: Icon(icon),
+    leading: Icon(icon, color: brand),
     title: Text(name),
     trailing: const Icon(Icons.chevron_right),
     onTap: () => openPage(context, page),

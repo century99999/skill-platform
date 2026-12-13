@@ -56,7 +56,13 @@ final sessionStartupProvider = FutureProvider<void>(
   (ref) => ref.read(apiProvider).restore(),
   retry: (_, _) => null,
 );
-final cityProvider = NotifierProvider<CityNotifier, String>(CityNotifier.new);
+typedef CitySelection = ({String code, String name});
+final citySelectionProvider = NotifierProvider<CityNotifier, CitySelection>(
+  CityNotifier.new,
+);
+final cityProvider = Provider<String>(
+  (ref) => ref.watch(citySelectionProvider).code,
+);
 final apiProvider = Provider<SkillApi>((ref) {
   final api = SkillApi(
     credentials: () => ref.read(sessionProvider),
@@ -67,10 +73,12 @@ final apiProvider = Provider<SkillApi>((ref) {
   return api;
 });
 
-class CityNotifier extends Notifier<String> {
+class CityNotifier extends Notifier<CitySelection> {
   @override
-  String build() => '';
-  void choose(String value) => state = value;
+  CitySelection build() => (code: '', name: '全国');
+  void choose(String code, [String name = '全国']) {
+    state = (code: code, name: name);
+  }
 }
 
 class Session {

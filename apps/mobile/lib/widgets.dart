@@ -140,14 +140,17 @@ class ErrorPanel extends StatelessWidget {
   final VoidCallback retry;
   @override
   Widget build(BuildContext context) => Center(
-    child: Padding(
-      padding: const EdgeInsets.all(22),
-      child: Column(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          Text(error.toString(), textAlign: TextAlign.center),
-          TextButton(onPressed: retry, child: const Text('重试')),
-        ],
+    child: Card(
+      margin: const EdgeInsets.all(16),
+      child: Padding(
+        padding: const EdgeInsets.all(22),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(error.toString(), textAlign: TextAlign.center),
+            TextButton(onPressed: retry, child: const Text('重试')),
+          ],
+        ),
       ),
     ),
   );
@@ -228,13 +231,15 @@ class _PagedListState extends ConsumerState<PagedList> {
         children: [
           if (_items.isEmpty)
             Padding(
-              padding: const EdgeInsets.all(28),
-              child: Center(child: Text(widget.empty)),
+              padding: EdgeInsets.only(
+                top: MediaQuery.sizeOf(context).height * .15,
+              ),
+              child: Center(child: NoticeCard(widget.empty)),
             ),
           ..._items.map(widget.row),
-          if (_error != null) Text(_error.toString()),
+          if (_error != null) NoticeCard(_error.toString()),
           if (_cursor != null)
-            TextButton(
+            OutlinedButton(
               onPressed: _busy ? null : _load,
               child: Text(_busy ? '载入中' : '加载更多'),
             ),
@@ -242,6 +247,22 @@ class _PagedListState extends ConsumerState<PagedList> {
       ),
     );
   }
+}
+
+class NoticeCard extends StatelessWidget {
+  const NoticeCard(this.text, {super.key});
+  final String text;
+  @override
+  Widget build(BuildContext context) => Card(
+    child: Padding(
+      padding: const EdgeInsets.symmetric(horizontal: 24, vertical: 18),
+      child: Text(
+        text,
+        textAlign: TextAlign.center,
+        style: const TextStyle(fontWeight: FontWeight.w600),
+      ),
+    ),
+  );
 }
 
 class SectionHeading extends StatelessWidget {

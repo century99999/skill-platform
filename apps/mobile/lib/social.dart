@@ -3,6 +3,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import 'api.dart';
 import 'discovery.dart';
+import 'user_avatar.dart';
 import 'widgets.dart';
 
 class PersonTile extends StatelessWidget {
@@ -11,11 +12,17 @@ class PersonTile extends StatelessWidget {
   @override
   Widget build(BuildContext context) => Card(
     child: ListTile(
-      leading: const CircleAvatar(child: Icon(Icons.person_outline)),
-      title: Text(str(row, 'nickname')),
+      leading: UserAvatar(row),
+      title: Text(
+        str(row, 'nickname'),
+        style: const TextStyle(fontSize: 17, fontWeight: FontWeight.w700),
+      ),
       subtitle: Text(
         [
-          if (row['is_expert'] == true) '达人',
+          if (str(row, 'specialty').isNotEmpty)
+            str(row, 'specialty')
+          else if (row['is_expert'] == true)
+            '达人',
           if (row['distance_m'] is num)
             '${(row['distance_m'] as num).round()} 米',
         ].join(' · '),
@@ -60,7 +67,7 @@ class _UserPageState extends ConsumerState<UserPage> {
       return [
         Row(
           children: [
-            const CircleAvatar(radius: 24, child: Icon(Icons.person_outline)),
+            UserAvatar(row, radius: 34),
             const SizedBox(width: 12),
             Expanded(
               child: Text(
@@ -166,6 +173,7 @@ class _SocialListState extends ConsumerState<SocialList> {
       row: (row) => widget.blocked
           ? Card(
               child: ListTile(
+                leading: UserAvatar(row),
                 title: Text(str(row, 'nickname')),
                 trailing: SubmitButton('解除拉黑', () async {
                   await ref
