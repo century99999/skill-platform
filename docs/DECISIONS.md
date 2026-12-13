@@ -133,3 +133,7 @@
 ## M10 App 3 · 支付与内购
 
 - 数字商品与服务订单分开。安卓购买以商品快照和支付记录锁保证幂等，平台直接销售不参与达人分账，虚拟币走 LedgerService，VIP 按同等级当前有效期续期。iOS 只走 StoreKit 2。登录后监听 updates、补报 [unfinished](https://developer.apple.com/documentation/storekit/transaction/unfinished)，服务端核对账户、JWS、商品和交易号后才 finish。服务交易回跳只触发查单，超时显示待确认。参考[微信 PayReq](https://pay.wechatpay.cn/doc/v3/partner/4015001851) 和[支付宝取消码](https://global.alipay.com/developer/helpcenter/detail?_route=sg&categoryId=50474&knowId=201602649548&sceneCode=AC_DEV)。
+
+## M10 App 4 · 正式协议和聊天
+
+- 分别用 flutter pub add --dry-run 试解 TUIKit、会话和消息组件、SDK 9.1.7834+3、SDK ^8.6.7019+2。TUIKit 依赖 SDK <9，回退到 8.6 仍和 flutter_secure_storage 11 的 win32 6 冲突，组件路线另受 intl 限制。暂用官方 SDK 自建单聊界面，不覆盖依赖或降级安全存储。待用户确认。图片仅接受单图原图并走审核，参照[腾讯消息格式](https://cloud.tencent.com/document/product/269/2720)和[拦截错误码](https://cloud.tencent.com/document/product/269/1671)。

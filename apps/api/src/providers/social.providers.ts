@@ -75,7 +75,7 @@ export interface ImProvider {
     query: Record<string, unknown>,
     body: unknown,
   ):
-    | { type: 'before'; from_id: string; to_id: string; text: string }
+    | { type: 'before'; from_id: string; to_id: string; text: string; image?: string }
     | { type: 'after'; from_id: string; to_id: string; key: string; sent: boolean };
 }
 

@@ -79,7 +79,10 @@ export class TencentIm implements ImProvider {
       CallbackCommand?: string;
       From_Account?: unknown;
       To_Account?: unknown;
-      MsgBody?: Array<{ MsgType?: string; MsgContent?: { Text?: unknown } }>;
+      MsgBody?: Array<{
+        MsgType?: string;
+        MsgContent?: { Text?: unknown; ImageInfoArray?: Array<{ Type?: number; URL?: unknown }> };
+      }>;
       SendMsgResult?: number;
       MsgKey?: string;
     } | null;
@@ -109,10 +112,32 @@ export class TencentIm implements ImProvider {
         sent: data.SendMsgResult === 0,
       };
     }
+    if (data.MsgBody.length === 1 && data.MsgBody[0].MsgType === 'TIMImageElem') {
+      const images = data.MsgBody[0].MsgContent?.ImageInfoArray;
+      const original = Array.isArray(images) && images.find((i) => i?.Type === 1)?.URL;
+      if (typeof original !== 'string' || original.length > 4096 || !URL.canParse(original))
+        throw new ApiError(46002, '缺少图片原图');
+      const url = new URL(original);
+      if (
+        url.protocol !== 'https:' ||
+        url.username ||
+        url.password ||
+        url.port ||
+        !/(^|\.)(myqcloud\.com|qpic\.cn|qcloud\.com|imfile\.tencent-cloud\.com)$/.test(url.hostname)
+      )
+        throw new ApiError(46002, '图片地址无效');
+      return {
+        type: 'before' as const,
+        from_id: data.From_Account,
+        to_id: data.To_Account,
+        text: '',
+        image: original,
+      };
+    }
     const text = data.MsgBody.map((element) => {
       const value = element?.MsgContent?.Text;
       if (element?.MsgType !== 'TIMTextElem' || typeof value !== 'string')
-        throw new ApiError(46002, '当前会话仅支持文本消息');
+        throw new ApiError(46002, '仅允许单张图片或文本消息');
       return value;
     }).join('\n');
     if (!text.trim() || text.length > 3000) throw new ApiError(40001, 'IM 消息长度无效');

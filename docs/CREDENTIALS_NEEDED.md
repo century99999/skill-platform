@@ -108,3 +108,7 @@ Android 厂商构建可通过 `JPUSH_ANDROID_VENDORS` 指定要打入的厂商 S
 ## M10 App 3 · 支付与内购
 
 - 待凭证实测。需要与登录一致的微信 AppID、APP 支付及分账权限，支付宝 APP 支付和分账权限、签名与回调域名，确认支付宝回跳 Scheme 为 Bundle ID 加 .alipay。Apple 需启用 In-App Purchase、配置与数据库一致的商品 ID、订阅组、沙箱账号和通知地址。测试待批准、断网杀进程、退款、续订和渠道账单。
+
+## M10 App 4 · 正式协议和聊天
+
+- 提供法务定稿的 user、privacy、expert、coin 四份 HTTPS 静态页面，配置 app_configs.agreements。提供腾讯 IM 测试应用，配置发送前后回调、审核策略及黑名单错误提示，核对实际图片域名。待凭证实测。

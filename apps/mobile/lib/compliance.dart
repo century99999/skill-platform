@@ -3,6 +3,8 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'package:webview_flutter/webview_flutter.dart';
+
 import 'api.dart';
 import 'refresh_token_store.dart';
 import 'widgets.dart';
@@ -26,9 +28,7 @@ class PrivacyConsentNotifier extends AsyncNotifier<bool> {
   }
 
   Future<void> accept() async {
-    await ref
-        .read(privacyConsentStoreProvider)
-        .write(privacyConsentVersion);
+    await ref.read(privacyConsentStoreProvider).write(privacyConsentVersion);
     state = const AsyncData(true);
   }
 
@@ -131,17 +131,13 @@ class _PrivacyConsentGateState extends ConsumerState<PrivacyConsentGate> {
                       child: const Text('《隐私政策》'),
                     ),
                     TextButton(
-                      onPressed: () => openPage(
-                        context,
-                        const PersonalInfoListPage(),
-                      ),
+                      onPressed: () =>
+                          openPage(context, const PersonalInfoListPage()),
                       child: const Text('《个人信息收集清单》'),
                     ),
                     TextButton(
-                      onPressed: () => openPage(
-                        context,
-                        const ThirdPartySdkListPage(),
-                      ),
+                      onPressed: () =>
+                          openPage(context, const ThirdPartySdkListPage()),
                       child: const Text('《第三方 SDK 共享清单》'),
                     ),
                   ],
@@ -178,7 +174,7 @@ class _PrivacyConsentGateState extends ConsumerState<PrivacyConsentGate> {
   }
 }
 
-class AgreementSummaryPage extends StatelessWidget {
+class AgreementSummaryPage extends ConsumerStatefulWidget {
   const AgreementSummaryPage({
     super.key,
     required this.type,
@@ -208,21 +204,125 @@ class AgreementSummaryPage extends StatelessWidget {
   };
 
   @override
-  Widget build(BuildContext context) => Scaffold(
-    appBar: AppBar(title: Text(title)),
-    body: ListView(
-      padding: const EdgeInsets.all(16),
-      children: [
-        Card(
-          child: Padding(
-            padding: const EdgeInsets.all(16),
-            child: Text(_fallbackText[type] ?? '请以平台正式发布的协议文本为准。'),
-          ),
+  ConsumerState<AgreementSummaryPage> createState() => _AgreementState();
+}
+
+Uri? agreementUri(Record response) {
+  final uri = Uri.tryParse(str(response, 'url'));
+  return response['available'] == true &&
+          uri != null &&
+          uri.scheme == 'https' &&
+          uri.host.isNotEmpty &&
+          uri.userInfo.isEmpty
+      ? uri
+      : null;
+}
+
+class _AgreementState extends ConsumerState<AgreementSummaryPage> {
+  WebViewController? controller;
+  bool loading = false;
+  int attempt = 0;
+  @override
+  void initState() {
+    super.initState();
+    if (ref.read(privacyConsentProvider).value == true) load();
+  }
+
+  Future<void> load() async {
+    final current = ++attempt;
+    loading = true;
+    void offline() {
+      if (!mounted || current != attempt) return;
+      attempt++;
+      setState(() {
+        controller = null;
+        loading = false;
+      });
+    }
+
+    try {
+      final api = ref.read(apiProvider);
+      final data = object(
+        await api.call(
+          'GET',
+          '/agreements/${widget.type}',
+          authenticated: false,
         ),
-        const SizedBox(height: 8),
-        const Text('正式上线环境的完整协议链接由服务端 /api/v1/agreements 接口下发。'),
-      ],
-    ),
+      );
+      final url = agreementUri(data);
+      if (url == null || !mounted) {
+        offline();
+        return;
+      }
+      final view = WebViewController();
+      await view.setJavaScriptMode(JavaScriptMode.disabled);
+      await view.setNavigationDelegate(
+        NavigationDelegate(
+          onNavigationRequest: (r) {
+            final target = Uri.tryParse(r.url);
+            return target != null &&
+                    target.scheme == 'https' &&
+                    target.origin == url.origin &&
+                    target.userInfo.isEmpty
+                ? NavigationDecision.navigate
+                : NavigationDecision.prevent;
+          },
+          onWebResourceError: (e) {
+            if (e.isForMainFrame != false) offline();
+          },
+          onHttpError: (e) {
+            if (e.request == null || e.request?.uri == url) offline();
+          },
+          onPageFinished: (_) {
+            if (mounted && current == attempt) setState(() => loading = false);
+          },
+        ),
+      );
+      if (!mounted || attempt != current) return;
+      setState(() => controller = view);
+      await view.loadRequest(url);
+      await Future<void>.delayed(const Duration(seconds: 15));
+      if (mounted && loading) offline();
+    } catch (_) {
+      offline();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) => Scaffold(
+    appBar: AppBar(title: Text(widget.title)),
+    body: controller != null
+        ? Stack(
+            children: [
+              WebViewWidget(controller: controller!),
+              if (loading) const LinearProgressIndicator(),
+            ],
+          )
+        : ListView(
+            padding: const EdgeInsets.all(16),
+            children: [
+              if (loading) const LinearProgressIndicator(),
+              const Text('离线摘要'),
+              Card(
+                child: Padding(
+                  padding: const EdgeInsets.all(16),
+                  child: Text(
+                    AgreementSummaryPage._fallbackText[widget.type] ?? '',
+                  ),
+                ),
+              ),
+              if (!loading && ref.watch(privacyConsentProvider).value == true)
+                TextButton(
+                  onPressed: () {
+                    setState(() {
+                      loading = true;
+                    });
+                    load();
+                  },
+                  child: const Text('重新获取完整协议'),
+                ),
+            ],
+          ),
   );
 }
 
@@ -230,18 +330,8 @@ class PersonalInfoListPage extends StatelessWidget {
   const PersonalInfoListPage({super.key});
 
   static const _items = [
-    (
-      '手机号码',
-      '账号注册、验证码登录、换绑与注销身份核验',
-      '用户主动输入时收集',
-      '必需（基础账号功能）',
-    ),
-    (
-      '昵称、性别、个人简介与头像',
-      '展示个人主页、技能服务名片与订单沟通识别',
-      '用户完善或编辑资料时收集',
-      '昵称必需，其余选填',
-    ),
+    ('手机号码', '账号注册、验证码登录、换绑与注销身份核验', '用户主动输入时收集', '必需（基础账号功能）'),
+    ('昵称、性别、个人简介与头像', '展示个人主页、技能服务名片与订单沟通识别', '用户完善或编辑资料时收集', '昵称必需，其余选填'),
     (
       '真实姓名、身份证号与人脸核验结果',
       '成年人年龄校验（满 18 周岁）与达人实名准入合规',
@@ -289,9 +379,8 @@ class PersonalInfoListPage extends StatelessWidget {
                 children: [
                   Text(
                     item.$1,
-                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
+                    style: Theme.of(context).textTheme.titleMedium
+                        ?.copyWith(fontWeight: FontWeight.w700),
                   ),
                   const SizedBox(height: 6),
                   Text('使用目的：${item.$2}'),
@@ -310,6 +399,22 @@ class ThirdPartySdkListPage extends StatelessWidget {
   const ThirdPartySdkListPage({super.key});
 
   static const _sdks = [
+    ('腾讯验证码', '腾讯云', '防止恶意请求', '同意隐私政策后执行受保护操作时', '验证行为、网络及设备风险信息'),
+    (
+      '微信 OpenSDK',
+      '深圳市腾讯计算机系统有限公司',
+      '微信授权与服务订单支付',
+      '同意后探测微信安装状态，授权或支付由用户发起',
+      '安装状态、授权码、支付参数',
+    ),
+    ('支付宝 SDK', '支付宝（中国）网络技术有限公司', '服务订单支付', '选择对应收银台时', '支付订单参数及设备环境'),
+    (
+      'Apple 授权与 StoreKit',
+      'Apple',
+      '账号授权、虚拟商品购买和未完成交易恢复',
+      '同意后主动登录或登录后恢复购买',
+      '授权凭证、交易标识及签名交易',
+    ),
     (
       '腾讯云即时通信 IM SDK（tencent_cloud_chat_sdk）',
       '深圳市腾讯计算机系统有限公司',
@@ -362,9 +467,8 @@ class ThirdPartySdkListPage extends StatelessWidget {
                 children: [
                   Text(
                     sdk.$1,
-                    style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
-                    ),
+                    style: Theme.of(context).textTheme.titleMedium
+                        ?.copyWith(fontWeight: FontWeight.w700),
                   ),
                   const SizedBox(height: 6),
                   Text('运营主体：${sdk.$2}'),
@@ -427,9 +531,8 @@ class _AccountDeletionPageState extends ConsumerState<AccountDeletionPage> {
               children: [
                 Text(
                   '注销说明（7 天冷静期）',
-                  style: Theme.of(context).textTheme.titleMedium?.copyWith(
-                    fontWeight: FontWeight.w700,
-                  ),
+                  style: Theme.of(context).textTheme.titleMedium
+                      ?.copyWith(fontWeight: FontWeight.w700),
                 ),
                 const SizedBox(height: 8),
                 Text('当前账号：${str(me, 'phone_masked')}'),
@@ -515,9 +618,7 @@ class _AccountDeletionPageState extends ConsumerState<AccountDeletionPage> {
                       context: context,
                       builder: (dialogContext) => AlertDialog(
                         title: const Text('确认申请注销账号'),
-                        content: const Text(
-                          '提交后账号将进入 7 天冷静期，冷静期结束后无法恢复。是否继续？',
-                        ),
+                        content: const Text('提交后账号将进入 7 天冷静期，冷静期结束后无法恢复。是否继续？'),
                         actions: [
                           TextButton(
                             onPressed: () =>
@@ -525,8 +626,7 @@ class _AccountDeletionPageState extends ConsumerState<AccountDeletionPage> {
                             child: const Text('取消'),
                           ),
                           FilledButton(
-                            onPressed: () =>
-                                Navigator.pop(dialogContext, true),
+                            onPressed: () => Navigator.pop(dialogContext, true),
                             child: const Text('确认注销'),
                           ),
                         ],

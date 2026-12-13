@@ -40,7 +40,7 @@
 	<key>NSCameraUsageDescription</key>
 	<string>用于在您主动拍摄头像、上传职业资质证明或提交订单凭证时使用相机。</string>
 	<key>NSPhotoLibraryUsageDescription</key>
-	<string>用于在您主动选择相册图片上传头像、技能展示图、职业资质证明或评价图片。</string>
+	<string>用于在您主动选择相册图片发送聊天图片或上传头像、技能展示图、职业资质证明或评价图片。</string>
 	<key>NSMicrophoneUsageDescription</key>
 	<string>仅在您主动录制语音或视频说明时使用麦克风。</string>
 	<key>NSFaceIDUsageDescription</key>

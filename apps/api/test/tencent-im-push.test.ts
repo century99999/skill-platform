@@ -83,7 +83,25 @@ describe('Tencent IM', () => {
     ).toThrow('签名无效');
     expect(() =>
       provider.readTencentCallback(query, { ...send, MsgBody: [{ MsgType: 'TIMImageElem' }] }),
-    ).toThrow('仅支持文本');
+    ).toThrow('缺少图片原图');
+    // https://cloud.tencent.com/document/product/269/2720
+    const image =
+      'https://1234-5678187359-1253735226.cos.ap-shanghai.myqcloud.com/abc123/photo.jpg';
+    const picture = (URL: string) =>
+      provider.readTencentCallback(query, {
+        ...send,
+        MsgBody: [
+          {
+            MsgType: 'TIMImageElem',
+            MsgContent: {
+              UUID: '1853095',
+              ImageInfoArray: [{ Type: 1, Size: 1853095, Width: 2448, Height: 3264, URL }],
+            },
+          },
+        ],
+      });
+    expect(picture(image)).toMatchObject({ type: 'before', image });
+    expect(() => picture('https://outside.invalid/foo')).toThrow('图片地址无效');
     // https://cloud.tencent.com/document/product/269/2716
     expect(
       provider.readTencentCallback(

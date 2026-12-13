@@ -835,6 +835,15 @@ class SettingsPage extends ConsumerWidget {
         trailing: const Icon(Icons.chevron_right),
         onTap: () => openPage(context, const ThirdPartySdkListPage()),
       ),
+      for (final entry in const {'expert': '达人服务协议', 'coin': '虚拟币规则'}.entries)
+        ListTile(
+          title: Text(entry.value),
+          trailing: const Icon(Icons.chevron_right),
+          onTap: () => openPage(
+            context,
+            AgreementSummaryPage(type: entry.key, title: entry.value),
+          ),
+        ),
       ListTile(
         title: const Text('用户协议'),
         trailing: const Icon(Icons.chevron_right),

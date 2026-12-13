@@ -21,6 +21,7 @@ dependencies:
   fluwx: ^6.0.6
   sign_in_with_apple: ^8.2.0
   tobias: 6.0.0
+  image_picker: ^1.2.4
 
 dev_dependencies:
   flutter_test:
